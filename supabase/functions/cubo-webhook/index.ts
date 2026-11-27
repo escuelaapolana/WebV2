@@ -990,7 +990,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     case "customer.subscription.created":
     case "customer.subscription.updated": {
       const est = estadoDe(String(objeto.status ?? ""));
-      const proximo = aFecha(objeto.current_period_end) ?? aFecha(objeto.trial_end);
+      // Con la API nueva el fin de periodo vive en el item (current_period_end
+      // de arriba viene vacío): sin esto caía al trial_end viejo y, al pausar
+      // (27-nov, Evelin), el próximo cobro quedaba en el pasado hasta las 7:00.
+      const proximo = aFecha(objeto.current_period_end) ??
+        aFecha(objeto.items?.data?.[0]?.current_period_end) ?? aFecha(objeto.trial_end);
       hecho = {
         stripe_subscription_id: objeto.id,
         stripe_customer_id: idDe(objeto.customer),
