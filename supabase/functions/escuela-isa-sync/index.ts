@@ -120,8 +120,9 @@ function mensajeFamilia(c: Item): string {
   const h = partesHorario(c.grupo_horario);
   const grupo = c.monitor ? `${c.grupo} (${c.monitor})` : String(c.grupo);
   return `¡Buenos días! Hemos recibido el formulario de ${pila}. Como ya puede comenzar el periodo de prueba, os paso su grupo y monitor: *${grupo}*.\n\n` +
-    (h ? `Os recordamos que el horario es los ${h.dias} de ${h.ini} a ${h.fin}, y el acceso es por el parking Montessori.\n\n`
-       : `Os recordamos que el acceso es por el parking Montessori.\n\n`) +
+    // (30-nov, Andrés) también dónde estamos: la pista Joaquín Villar
+    (h ? `Os recordamos que el horario es los ${h.dias} de ${h.ini} a ${h.fin}. Estamos en la pista de atletismo Joaquín Villar y el acceso es por el parking de Montessori.\n\n`
+       : `Estamos en la pista de atletismo Joaquín Villar y el acceso es por el parking de Montessori.\n\n`) +
     `Cualquier duda os la resolvemos con mucho gusto. ¡Nos vemos en la pista!`;
 }
 // Enlace para abrir WhatsApp con el mensaje ya escrito (lo envía la persona, no la app).
