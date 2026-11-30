@@ -4731,6 +4731,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       tP += w.plan; tH += w.hecho; tEst += w.estimado; nSC += w.sinConfirmar;
       filas += '<tr><td class="at"><a class="ac-nom" href="'+urlFicha(a.id)+'&fs=analisis">'+esc(a._n)+'</a>'+(L.some(function(e){ return e.vamEstimada; }) ? '<small class="tg-f" style="text-align:left">sin test de VAM</small>' : '')+'</td>'+
         dias.map(function(d){ var es = L.filter(function(e){ return e.fecha===d; }); return '<td class="d">'+(es.length ? es.map(function(e){ return ecDia(e, a.id); }).join('') : '<span class="tg-n">·</span>')+'</td>'; }).join('')+
+        '<td class="num" style="vertical-align:middle">'+ecosMiniSemana(ecosPorDia(L, dias[0], dias[6]))+'</td>'+
         '<td class="num tot">'+E.cifra(w.plan)+(w.estimado ? '<small class="tg-f">'+E.cifra(w.estimado)+' est.</small>' : '')+'</td>'+
         '<td class="num tot">'+(w.hecho || w.futuroPlan < w.plan ? E.cifra(w.hecho) : '<span class="tg-n">·</span>')+(w.futuroPlan && w.futuroPlan < w.plan ? '<small class="tg-f">hasta hoy</small>' : '')+'</td>'+
         '<td class="num r">'+E.cifra(w.aguda)+'</td><td class="num r">'+(w.cronica!=null ? E.cifra(w.cronica) : '<span class="tg-n">·</span>')+'</td>'+
@@ -4739,8 +4740,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (!filas){ wrap.innerHTML = h + '<p class="ac-nada">Ninguna sesión publicada esta semana.</p>'; return; }
     h += '<div class="ac-cifras"><span class="ac-cifra"><b>'+E.cifra(tP)+'</b>ECOS planificados</span><span class="ac-cifra"><b>'+E.cifra(tH)+'</b>hechos'+(dias[6] >= hoy && dias[0] <= hoy ? ' hasta hoy' : '')+'</span>'+(tEst ? '<span class="ac-cifra"><b>'+E.cifra(tEst)+'</b>estimados (~)</span>' : '')+(nSC ? '<span class="ac-cifra"><b>'+nSC+'</b>'+(nSC===1?'sesión':'sesiones')+' sin feedback, dadas por hechas</span>' : '')+'</div>';
     h += '<div class="ac-scroll tg-scroll"><table class="tg-t ec-t"><thead><tr><th class="at">Atleta</th>'+dias.map(function(d){ return '<th class="num">'+esc(fCorta(d))+'</th>'; }).join('')+
-      '<th class="num">Plan</th><th class="num">Hecho</th><th class="num">Aguda<small>semana</small></th><th class="num">Crónica<small>media 4 sem.</small></th><th class="num">Aguda / crónica</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
-    h += '<p class="ac-ley">Toca una cifra para ver su cálculo por bloque y por fila. Debajo de cada día: ✓ completa · <b>·</b> sin feedback (se da por hecha) · ½ a medias · tachado, no hecha o ausente; en gris, por llegar. <b style="color:#a86a12">~</b> = parte estimada (ritmo o VAM supuestos, gimnasio «detalle pendiente»). '+
+      '<th class="num">Ondulación<small>lun → dom</small></th><th class="num">Plan</th><th class="num">Hecho</th><th class="num">Aguda<small>semana</small></th><th class="num">Crónica<small>media 4 sem.</small></th><th class="num">Aguda / crónica</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
+    h += '<p class="ac-ley">«Ondulación»: los ECOS de cada día de la semana en barras (gris, planificado; azul, hecho), para ver de un vistazo si la carga sube y baja. Toca una cifra para ver su cálculo por bloque y por fila. Debajo de cada día: ✓ completa · <b>·</b> sin feedback (se da por hecha) · ½ a medias · tachado, no hecha o ausente; en gris, por llegar. <b style="color:#a86a12">~</b> = parte estimada (ritmo o VAM supuestos, gimnasio «detalle pendiente»). '+
       'Aguda = la semana (lo hecho más lo que queda previsto); crónica = media de las 4 últimas semanas, esta incluida; la relación es aguda ÷ crónica (1 = como su media). Velocidad, saltos y gimnasio se cuentan por metros, saltos y series (los ECOS por minutos casi no los ven): son comparables entre semanas del mismo atleta, menos entre un velocista y un fondista.</p>';
     wrap.innerHTML = h;
   }
@@ -4750,6 +4751,52 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (!C.length) return '';
     return '<nav class="an-indice" aria-label="Ir a">'+C.map(function(c){ return '<button type="button" data-an-sec="an-s-'+c[0]+'">'+esc(c[1].replace(/ en .*$/, ''))+'</button>'; }).join('')+'</nav>'+
       C.map(function(c){ return '<h2 class="an-capitulo" id="an-s-'+c[0]+'">'+esc(c[1])+(c[2] ? '<small>'+esc(c[2])+'</small>' : '')+'</h2>'+c[3]; }).join('');
+  }
+  // ECOS por día (30-nov, petición de Andrés: ver que la carga es ondulante). L = entradas de APOLANA_ECOS.calcular de un atleta
+  function ecosPorDia(L, desde, hasta){
+    var D0 = [];
+    for (var d = desde; d <= hasta; d = sumar(d, 1)){
+      var es = L.filter(function(e){ return e.fecha===d; });
+      var fut = es.length && es.every(function(e){ return e.hecho==null; });
+      D0.push({ f:d, plan:es.reduce(function(a, e){ return a+e.plan; }, 0), hecho: es.length && !fut ? es.reduce(function(a, e){ return a+(e.hecho||0); }, 0) : null,
+                n:es.length, fut:fut, tit:es.map(function(e){ return e.sesion.titulo||'Sesión'; }).join(' + '), noh: es.some(function(e){ return e.estado==='no_hecha' || e.estado==='ausente'; }) });
+    }
+    return D0;
+  }
+  function ecosDiasSVG(D0, o){
+    o = o || {};
+    var E = window.APOLANA_ECOS, hoy = hoyISO(), mx = Math.max.apply(null, D0.map(function(x){ return x.plan; }).concat([1]));
+    var bw = o.bw || 16, gap = o.gap || 4, hC = o.alto || 120, top = 14, base = top + hC, x0 = 34, ancho = x0 + D0.length*(bw+gap) + 8, alto = base + 30;
+    var y = function(v){ return base - v/mx*hC; }, g = '';
+    [0.5, 1].forEach(function(t){ var yy = base - t*hC; g += '<line x1="'+(x0-4)+'" x2="'+(ancho-4)+'" y1="'+yy+'" y2="'+yy+'" stroke="#e5e9ef"/><text x="'+(x0-8)+'" y="'+(yy+4)+'" text-anchor="end" font-size="10" fill="#6b7686">'+esc(E.cifra(mx*t))+'</text>'; });
+    var pts = [];
+    D0.forEach(function(x, i){
+      var cx = x0 + i*(bw+gap), dd = deISO(x.f), lun = dd.getDay()===1, esHoy = x.f===hoy;
+      if (lun && i) g += '<line x1="'+(cx-gap/2)+'" x2="'+(cx-gap/2)+'" y1="'+(top-4)+'" y2="'+(base+24)+'" stroke="#c9d2dd" stroke-dasharray="2 3"/>';
+      if (x.plan){
+        g += '<rect x="'+cx+'" y="'+y(x.plan)+'" width="'+bw+'" height="'+(base-y(x.plan))+'" rx="2" fill="'+(x.fut ? '#ffffff' : '#d6dde8')+'" stroke="#9fb0c4"'+(x.fut ? ' stroke-dasharray="3 2"' : '')+'><title>'+esc(fCorta(x.f)+' · '+x.tit+': '+E.cifra(x.plan)+' planificados'+(x.hecho!=null ? ', '+E.cifra(x.hecho)+' hechos' : ', por llegar'))+'</title></rect>';
+        if (x.hecho) g += '<rect x="'+(cx+3)+'" y="'+y(x.hecho)+'" width="'+(bw-6)+'" height="'+(base-y(x.hecho))+'" rx="1.5" fill="#22496d"><title>'+esc(fCorta(x.f)+': '+E.cifra(x.hecho)+' hechos')+'</title></rect>';
+        if (x.noh && !x.hecho) g += '<text x="'+(cx+bw/2)+'" y="'+(y(x.plan)-3)+'" text-anchor="middle" font-size="10" fill="#9b2c2c">✗</text>';
+        pts.push([cx + bw/2, y(x.plan)]);
+      } else pts.push([cx + bw/2, base]);
+      g += '<text x="'+(cx+bw/2)+'" y="'+(base+12)+'" text-anchor="middle" font-size="9.5" fill="'+(esHoy ? '#22496d' : '#8a93a0')+'"'+(esHoy ? ' font-weight="700"' : '')+'>'+'DLMXJVS'.charAt(dd.getDay())+'</text>';
+      if (lun) g += '<text x="'+cx+'" y="'+(base+24)+'" font-size="9.5" fill="#6b7686">'+dd.getDate()+'/'+(dd.getMonth()+1)+'</text>';
+    });
+    // La línea une lo planificado de cada día (los días sin sesión, a cero): se ve la ondulación
+    if (o.linea !== false && pts.length > 1) g += '<polyline fill="none" stroke="#c4661f" stroke-width="1.5" stroke-linejoin="round" opacity=".8" points="'+pts.map(function(p){ return p[0]+','+p[1]; }).join(' ')+'"/>';
+    return '<svg viewBox="0 0 '+ancho+' '+alto+'" width="'+ancho+'" height="'+alto+'" role="img" aria-label="ECOS por día">'+g+'</svg>';
+  }
+  // Mini de una semana (7 barras) para la tabla de la vista ECOS
+  function ecosMiniSemana(D0){
+    var mx = Math.max.apply(null, D0.map(function(x){ return x.plan; }).concat([1])), w = 7, gp = 2, h = 26, g = '';
+    D0.forEach(function(x, i){
+      var cx = i*(w+gp);
+      if (!x.plan){ g += '<rect x="'+cx+'" y="'+(h-1)+'" width="'+w+'" height="1" fill="#d6dde8"/>'; return; }
+      var hp = Math.max(2, x.plan/mx*h);
+      g += '<rect x="'+cx+'" y="'+(h-hp)+'" width="'+w+'" height="'+hp+'" rx="1" fill="'+(x.fut ? '#fff' : '#d6dde8')+'" stroke="#9fb0c4" stroke-width=".8"'+(x.fut ? ' stroke-dasharray="2 1"' : '')+'/>';
+      if (x.hecho){ var hh = Math.max(2, x.hecho/mx*h); g += '<rect x="'+(cx+1.5)+'" y="'+(h-hh)+'" width="'+(w-3)+'" height="'+hh+'" fill="#22496d"/>'; }
+    });
+    return '<svg viewBox="0 0 '+(7*(w+gp))+' '+h+'" width="'+(7*(w+gp))+'" height="'+h+'" aria-hidden="true">'+g+'</svg>';
   }
   // Análisis del grupo: ECOS de esta semana por atleta (el detalle, en la vista ECOS y en el Análisis de cada uno)
   function ecosGrupoHTML(){
@@ -4810,9 +4857,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var lista = estaSem.length ? '<p class="nota" style="margin-top:12px">Esta semana (toca una sesión para ver su cálculo):</p><table class="tg-t tg-an ci-t ec-t"><tbody>'+estaSem.map(function(e){
       var st = EC_EST[e.estado] || ['', ''];
       return '<tr><td class="num">'+esc(fCorta(e.fecha))+'</td><td style="white-space:normal">'+esc(e.sesion.titulo||'Sesión')+'</td><td class="d">'+ecDia(e, aid)+'</td><td>'+esc(st[1])+'</td></tr>'; }).join('')+'</tbody></table>' : '';
+    var dDesde = sumar(lu, -14), dHasta = sumar(lu, 13), D0 = ecosPorDia(L, dDesde, dHasta);
+    var porDia = D0.some(function(x){ return x.plan; }) ? '<p class="nota" style="margin-top:14px"><b>Por día</b> · '+esc(fMedia(dDesde)+' – '+fMedia(dHasta))+': dos semanas atrás, esta y la siguiente. La línea une lo planificado de cada día (los días sin sesión, a cero) para ver cómo ondula la carga.</p>'+
+      '<div class="fx-scroll">'+ecosDiasSVG(D0)+'</div>' : '';
     var vamTxt = Ec.vam[aid] ? 'VAM '+String(Ec.vam[aid]).replace('.', ',')+' km/h (test del '+fMedia(Ec.vamFecha[aid])+')' : 'sin test de VAM: ritmos con VAM supuesta';
     return '<section class="an-card"><h2 class="an-cab">ECOS por semana<span>carga objetiva planificada y hecha · '+esc(vamTxt)+'</span></h2><div class="an-in">'+
-      '<div class="fx-scroll">'+svg+'</div>'+ley+tabla+lista+
+      '<div class="fx-scroll">'+svg+'</div>'+ley+porDia+tabla+lista+
       '<p class="nota">Lo hecho es lo planificado salvo «no hecha», ausencia o «a medias» (con su %): sin feedback se da por hecho. Aguda = la semana; crónica = media de las 4 últimas; A / C = aguda ÷ crónica (1 = como su media). Carrera por minutos × zona (%VAM); velocidad por metros; saltos y gimnasio por saltos y series; lo estimado va aparte. <a class="ac-link" href="../academia-ecos/">Calculadora y tabla</a>. Solo lo ve el equipo técnico.</p></div></section>';
   }
 
