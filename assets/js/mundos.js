@@ -208,6 +208,7 @@
         {key:'radiografia', g:'Atletas', t:'Radiografía', i:'clipboard', url:B+'portal/academia/?v=radiografia', d:'Lo bueno, lo que hay que mejorar y qué haría con cada atleta. Solo la ve el entrenador del grupo.'},
         {key:'analisis', g:'Atletas', t:'Análisis', i:'chart', url:B+'portal/academia/?v=analisis', d:'Todo el grupo de un vistazo (feedback, esfuerzo, tests y lo que conviene revisar) y, al tocar a cada uno, su análisis completo.'},
         {key:'carga', g:'Entrenamiento', t:'Carga y contenidos', i:'chart', url:B+'portal/academia/?v=carga', d:'Previsto, confirmado y cobertura por atleta y semana.'},
+        {key:'ecos', g:'Entrenamiento', t:'ECOS', i:'chart', url:B+'portal/academia/?v=ecos', d:'Carga objetiva (ECOS) planificada y hecha de cada atleta por semana, con carga aguda y crónica, y la calculadora con su tabla editable. Solo staff.'},
         {key:'marcas', g:'Competición y tests', t:'Tests y marcas', i:'chart', url:B+'portal/academia/?v=marcas', d:'Resultados, tests con su protocolo, RM y objetivos, por atleta y por prueba.'},
         {key:'comp', g:'Competición y tests', t:'Competiciones', i:'flag', url:B+'portal/academia/?v=comp', d:'El calendario del grupo: pruebas, estado, prioridad y propósito de cada atleta, y las mínimas.'}
       ] },

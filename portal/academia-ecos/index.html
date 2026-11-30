@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculadora de ECOS · Portal Apolana</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="../../assets/img/favicon-escudo.png">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://icaxokjsvhlreuwpyxeb.supabase.co" crossorigin>
+<link rel="stylesheet" href="../../assets/css/apolana.css?v=3f7ff4ee">
+<link rel="stylesheet" href="../../assets/css/piel-neutra.css?v=1f31f2b9">
+<script>window.APOLANA_BASE="../../";</script>
+<script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
+<script src="../../assets/js/db.js?v=421f991c" defer></script>
+<script src="../../assets/js/portal-auth.js?v=6d9f20a8"></script>
+<script src="../../assets/js/academia-ecos.js?v=096b2ecb" defer></script>
+<script src="../../assets/js/portal-tabbar.js?v=f353584b" defer></script>
+<!--
+  CALCULADORA DE ECOS (30-nov-2026, encargo de Andrés) · solo staff
+  Escribes una sesión (o eliges una de la app) y te dice sus ECOS por bloque y
+  por fila, con el cálculo de cada parte y lo que es estimado. Debajo, la tabla
+  de zonas y factores: se cambia aquí, se prueba al momento sin guardar y, al
+  guardarla, pasa a toda la Academia (academia_ecos_config, mig 552).
+  Los atletas no ven los ECOS (decisión de Andrés, 30-nov).
+-->
+<style>
+  :root { --ap-titulo:'Bricolage Grotesque',system-ui,sans-serif; --navy:#22496d; --tx:#2b3138; --t2:#5f6874; --linea:#dfe3e8; --ok:#2f7d4f; --mal:#B23B3B; --amb:#a86a12;
+    --s1:0 2px 6px rgba(30,45,65,.08),0 10px 20px -8px rgba(30,45,65,.22); }
+  body { background:#f4f5f7; color:var(--tx); }
+  .ec { max-width:1100px; margin:0 auto; padding:14px clamp(12px,3vw,24px) 120px; }
+  .ec-volver { font-size:14px; color:#5b7590; text-decoration:none; }
+  h1 { font-family:var(--ap-titulo); font-size:28px; color:var(--navy); margin:6px 0 4px; }
+  .ec-sub { color:var(--t2); font-size:14.5px; margin:0 0 16px; max-width:760px; line-height:1.45; }
+  .ec-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:16px; align-items:start; }
+  @media (max-width:860px){ .ec-grid { grid-template-columns:1fr; } }
+  .card { background:#fff; border:1px solid var(--linea); border-radius:14px; box-shadow:var(--s1); margin-bottom:16px; overflow:hidden; }
+  .card > h2 { margin:0; padding:10px 14px; font-size:16px; color:var(--navy); background:#f6f4ef; border-bottom:1px solid var(--linea); display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .card > h2 small { font-weight:400; color:var(--t2); font-size:12.5px; }
+  .in { padding:12px 14px; }
+  .seg { display:inline-flex; border:1px solid var(--linea); border-radius:10px; overflow:hidden; margin-bottom:10px; }
+  .seg button { font:inherit; font-size:14px; border:0; background:#fff; padding:7px 12px; cursor:pointer; color:var(--navy); }
+  .seg button.on { background:var(--navy); color:#fff; }
+  label.f { display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--t2); }
+  .fila { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:10px; }
+  select, input[type=text], input[type=date], input[type=number], textarea { font:inherit; font-size:14px; border:1px solid var(--linea); border-radius:8px; padding:6px 8px; background:#fff; color:var(--tx); }
+  textarea { width:100%; box-sizing:border-box; min-height:260px; font-family:ui-monospace,'IBM Plex Mono',monospace; font-size:13px; line-height:1.5; resize:vertical; }
+  .ayuda { font-size:12.5px; color:var(--t2); margin:6px 0 0; line-height:1.4; }
+  .btn { font:inherit; font-size:14px; font-weight:600; border-radius:9px; padding:7px 12px; border:1px solid var(--linea); background:#fff; color:var(--navy); cursor:pointer; }
+  .btn.pri { background:var(--navy); border-color:var(--navy); color:#fff; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .tot { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .tot div { background:#f6f7f9; border:1px solid #e8ebef; border-radius:10px; padding:8px 12px; min-width:84px; }
+  .tot b { display:block; font-size:22px; color:var(--navy); font-variant-numeric:tabular-nums; }
+  .tot span { font-size:12px; color:var(--t2); }
+  .tot .est b { color:var(--amb); }
+  table.tb { border-collapse:collapse; width:100%; font-size:13.5px; }
+  table.tb th, table.tb td { border-bottom:1px solid #eef0f3; padding:5px 6px; text-align:left; }
+  table.tb th { font-size:12px; color:var(--t2); font-weight:600; }
+  table.tb input { width:72px; padding:4px 6px; }
+  table.tb input.nom { width:130px; }
+  .sec-t { font-size:13px; font-weight:700; color:var(--navy); margin:14px 0 6px; text-transform:uppercase; letter-spacing:.03em; }
+  .sec-t:first-child { margin-top:0; }
+  .aviso { background:#fff6e6; border:1px solid #f0d9b0; color:#7a5310; border-radius:10px; padding:8px 12px; font-size:13.5px; margin-bottom:10px; }
+  .vacio { color:var(--t2); padding:20px 0; text-align:center; }
+  .estado { font-size:13px; color:var(--t2); }
+  .estado.sucio { color:var(--amb); font-weight:600; }
+  .pie { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+</style>
+</head>
+<body>
+<div class="ec" id="ec"><div class="vacio">Cargando…</div></div>
+
+<script>
+APOLANA_PORTAL.listo(async function (sb, perfil) {
+  var wrap = document.getElementById('ec'), E = window.APOLANA_ECOS;
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function pad(n){ return (n<10?'0':'')+n; }
+  function hoy(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+  function fecha(f){ var p = String(f||'').split('-'); return p.length===3 ? (+p[2])+' '+['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+p[1]-1]+' '+p[0] : f; }
+  function n1(v){ return String(Math.round(v*100)/100).replace('.', ','); }
+  function leerNum(v){ var n = Number(String(v).replace(',', '.')); return isNaN(n) ? null : n; }
+  var st = document.createElement('style'); st.textContent = E.CSS; document.head.appendChild(st);
+
+  // Solo staff (la tabla de ECOS la leen y la cambian ellos; los atletas no la ven)
+  var rs = await sb.rpc('es_staff');
+  if (rs.error || rs.data !== true){ wrap.innerHTML = '<h1>Calculadora de ECOS</h1><p class="ec-sub">Solo la ve el equipo técnico.</p>'; return; }
+
+  var Q = new URLSearchParams(location.search);
+  var ST = { modo: Q.get('s') ? 'app' : 'texto', texto: '', aid: Q.get('a') || '', fecha: Q.get('f') || hoy(), sesiones: [], sid: Q.get('s') || '', vamManual: '', guardada: null, tabla: null, sucio: false, atl: [], vam: {} };
+  var PLANTILLA = 'Calentamiento:\nMovilidad\nCore\nGomas\nTécnica\nParte principal:\n3x60 flying (30+30) en 3,35″ (95%) // 3-4\' C\n3x150 en 17,8″ (90%) // 6\' C\n1x250 en 33,3″ (85%)\nPreventivos:\nNórdico excéntrico 2x4\nCopenhague corto 2x15″/lado\nRoller';
+
+  async function cargarBase(){
+    var r = await Promise.all([
+      sb.from('academia_ecos_config').select('tabla,actualizado_en,actualizado_por').eq('clave','academia').maybeSingle(),
+      sb.rpc('academia_mis_grupos')
+    ]);
+    ST.guardada = r[0].data || null;
+    ST.tabla = E.tablaCompleta(ST.guardada && ST.guardada.tabla);
+    var gids = (r[1].data||[]).map(function(g){ return g.grupo_id; });
+    if (gids.length){
+      var ra = await sb.from('atletas').select('id,nombre,nombre_corto,apellidos,estado').in('grupo_id', gids).eq('estado','activo').order('nombre');
+      if (ra.error) ST.errorCarga = ra.error.message;
+      ST.atl = ra.data || [];
+      var ids = ST.atl.map(function(a){ return a.id; });
+      if (ids.length){
+        var rv = await sb.from('test_resultados').select('atleta_id,mejor,no_asiste,test_baterias!inner(fecha)').eq('test','vam').in('atleta_id', ids);
+        var f = {}; (rv.data||[]).forEach(function(x){ var d = x.test_baterias && x.test_baterias.fecha; if (x.no_asiste || x.mejor==null || !d) return; if (!f[x.atleta_id] || d > f[x.atleta_id]){ f[x.atleta_id] = d; ST.vam[x.atleta_id] = { v:Number(x.mejor), f:d }; } });
+      }
+    }
+    if (ST.guardada && ST.guardada.actualizado_por){
+      var rp = await sb.from('perfiles').select('nombre').eq('id', ST.guardada.actualizado_por).maybeSingle();
+      ST.guardadaPor = rp.data ? rp.data.nombre : '';
+    }
+  }
+  function nombre(a){ return (a.nombre_corto || a.nombre || '').replace(/^\w/, function(c){ return c.toUpperCase(); }); }
+
+  /* ---- texto ⇄ bloques: «Etiqueta:» en su línea abre un bloque ---- */
+  function textoABloques(t){
+    var B = [], cur = null;
+    String(t||'').split(/\n/).forEach(function(l){
+      l = l.replace(/^\s*[-•·]\s*/, '').trim(); if (!l) return;
+      var m = /^#*\s*([A-Za-zÁÉÍÓÚáéíóúÑñ][^:\d]{1,40}):\s*$/.exec(l) || /^##\s*(.+)$/.exec(l);
+      if (m){ cur = { etiqueta:m[1].trim(), filas:[] }; B.push(cur); return; }
+      if (!cur){ cur = { etiqueta:'Parte principal', filas:[] }; B.push(cur); }
+      cur.filas.push({ ejercicio:l });
+    });
+    return B;
+  }
+  function bloquesATexto(bls){
+    return (bls||[]).map(function(b){ return (b.etiqueta||'Sesión')+':\n'+(b.filas||[]).map(function(f){ return [f.ejercicio, f.series && f.distancia ? f.series+'x'+f.distancia : '', f.detalle].filter(Boolean).join(' '); }).join('\n'); }).join('\n');
+  }
+
+  function vamActual(){
+    var m = leerNum(ST.vamManual); if (ST.vamManual !== '' && m) return { v:m, manual:true };
+    var x = ST.aid && ST.vam[ST.aid]; return x ? { v:x.v, f:x.f } : null;
+  }
+
+  /* ---- pintar ---- */
+  function pintar(){
+    var V = vamActual();
+    var h = '<a class="ec-volver" href="../academia/?v=ecos">‹ ECOS de la Academia</a><h1>Calculadora de ECOS</h1>'+
+      '<p class="ec-sub">Escribe una sesión o elige una de la app y te dice sus ECOS por bloque y por fila, con el cálculo de cada parte. La tabla de abajo se puede cambiar: se prueba aquí al momento y, al guardarla, la usa toda la Academia. Lo marcado con <b style="color:var(--amb)">~</b> es estimado (ritmo o VAM supuestos, sesión sin detalle). Los atletas no ven los ECOS.</p>'+
+      (ST.errorCarga ? '<p class="aviso">No se han podido cargar los atletas ('+esc(ST.errorCarga)+'). Recarga la página.</p>' : '')+
+      '<div class="ec-grid"><div>'+
+      '<section class="card"><h2>Sesión</h2><div class="in">'+
+        '<div class="seg"><button type="button" data-modo="texto" class="'+(ST.modo==='texto'?'on':'')+'">Escribirla</button><button type="button" data-modo="app" class="'+(ST.modo==='app'?'on':'')+'">Elegir una de la app</button></div>'+
+        '<div class="fila"><label class="f">Atleta (para su VAM)<select id="ec-at"><option value="">— sin atleta —</option>'+ST.atl.map(function(a){ return '<option value="'+a.id+'"'+(a.id===ST.aid?' selected':'')+'>'+esc(nombre(a))+(ST.vam[a.id] ? ' · VAM '+n1(ST.vam[a.id].v) : ' · sin test de VAM')+'</option>'; }).join('')+'</select></label>'+
+        '<label class="f">VAM (km/h)<input type="text" id="ec-vam" inputmode="decimal" style="width:90px" placeholder="'+(V && !V.manual ? n1(V.v) : n1(ST.tabla.supuestos.vam_sin_test))+'" value="'+esc(ST.vamManual)+'"></label>'+
+        (ST.modo==='app' ? '<label class="f">Día<input type="date" id="ec-fecha" value="'+esc(ST.fecha)+'"></label>' : '')+'</div>'+
+        '<p class="ayuda" style="margin-top:-4px;margin-bottom:10px">'+(V ? (V.manual ? 'VAM escrita a mano: '+n1(V.v)+' km/h.' : 'VAM del test del '+esc(fecha(V.f))+': '+n1(V.v)+' km/h.') : 'Sin VAM: se supone '+n1(ST.tabla.supuestos.vam_sin_test)+' km/h y los ritmos salen estimados.')+'</p>';
+    if (ST.modo==='app'){
+      h += !ST.aid ? '<p class="ayuda">Elige un atleta y un día.</p>' : !ST.sesiones.length ? '<p class="ayuda">'+esc(nombre(ST.atl.filter(function(a){ return a.id===ST.aid; })[0]||{}))+' no tiene sesión publicada ese día.</p>' :
+        '<div class="fila"><label class="f" style="flex:1">Sesión<select id="ec-ses">'+ST.sesiones.map(function(s){ return '<option value="'+s.id+'"'+(s.id===ST.sid?' selected':'')+'>'+esc(s.titulo||'Sesión')+(s.publicada?'':' (borrador)')+'</option>'; }).join('')+'</select></label></div>'+
+        '<p class="ayuda">Se carga en el cuadro de abajo: puedes tocarla para probar sin cambiar el entreno.</p>';
+    }
+    h += '<textarea id="ec-txt" spellcheck="false" placeholder="'+esc(PLANTILLA)+'">'+esc(ST.texto)+'</textarea>'+
+      '<p class="ayuda">Una fila por línea, como en la app. Una línea que acaba en «:» (p. ej. «Parte principal:») abre un bloque. «Calentamiento:» por nombres cuenta '+esc(String(ST.tabla.calentamiento))+' fijos.</p>'+
+      (ST.texto ? '' : '<div class="pie"><button type="button" class="btn" id="ec-ejemplo">Poner un ejemplo</button></div>')+
+      '</div></section></div>'+
+      '<div><section class="card"><h2>ECOS de la sesión <small>con la tabla '+(ST.sucio ? 'sin guardar' : 'guardada')+'</small></h2><div class="in" id="ec-res"></div></section></div></div>'+
+      '<section class="card"><h2>Tabla de zonas y factores <small id="ec-estado" class="estado'+(ST.sucio?' sucio':'')+'">'+estadoTxt()+'</small></h2><div class="in" id="ec-tabla">'+tablaHTML()+'</div></section>';
+    wrap.innerHTML = h;
+    calcular();
+    enlazar();
+  }
+  function estadoTxt(){
+    if (ST.sucio) return 'Cambios sin guardar: la calculadora ya los usa; la Academia, no hasta guardar';
+    if (ST.guardada) return 'Guardada el '+new Date(ST.guardada.actualizado_en).toLocaleString('es-ES', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })+(ST.guardadaPor ? ' por '+ST.guardadaPor : '');
+    return 'La de por defecto (aprobada el 30-nov)';
+  }
+
+  function calcular(){
+    var el = document.getElementById('ec-res'); if (!el) return;
+    var bls = textoABloques(ST.texto);
+    if (!bls.length){ el.innerHTML = '<p class="vacio">Escribe una sesión o elige una de la app.</p>'; return; }
+    var V = vamActual(), S = E.leerSesion({ bloques:bls }, { T:ST.tabla, vam: V ? V.v : null });
+    var pt = S.porTipo, ord = ['carrera','velocidad','saltos','gimnasio','calentamiento'];
+    var h = '<div class="tot"><div><b>'+E.cifra(S.ecos)+'</b><span>ECOS</span></div>'+
+      (S.ecosEstimado ? '<div class="est"><b>'+E.cifra(S.ecosEstimado)+'</b><span>de ellos, estimados</span></div>' : '')+
+      ord.filter(function(k){ return pt[k]; }).map(function(k){ return '<div><b>'+E.cifra(pt[k])+'</b><span>'+esc(E.TIPO_TXT[k])+'</span></div>'; }).join('')+'</div>';
+    if (S.sinLeer) h += '<p class="aviso">'+S.sinLeer+(S.sinLeer===1?' fila no se ha podido leer':' filas no se han podido leer')+' y no suman: revisa cómo están escritas.</p>';
+    h += E.desgloseHTML(S, esc);
+    el.innerHTML = h;
+  }
+
+  /* ---- la tabla editable ---- */
+  function inp(id, v, cls){ return '<input type="text" inputmode="decimal" data-t="'+id+'" value="'+esc(v==null?'':String(v).replace('.', ','))+'"'+(cls?' class="'+cls+'"':'')+'>'; }
+  function tablaHTML(){
+    var T = ST.tabla, h = '<div class="ec-grid"><div>';
+    h += '<div class="sec-t">Carrera · minutos de trabajo × factor</div><p class="ayuda" style="margin-top:0">La zona sale del ritmo escrito ÷ VAM del atleta (%VAM). Hasta = límite superior, sin incluir.</p>'+
+      '<table class="tb"><thead><tr><th>Zona</th><th>Nombre</th><th>Desde % VAM</th><th>Hasta</th><th>Factor</th></tr></thead><tbody>'+
+      T.zonas.map(function(z, i){ return '<tr><td><b>'+esc(z.id)+'</b></td><td>'+inp('zonas.'+i+'.nombre', z.nombre, 'nom')+'</td><td>'+inp('zonas.'+i+'.desde', z.desde)+'</td><td>'+inp('zonas.'+i+'.hasta', z.hasta)+'</td><td>'+inp('zonas.'+i+'.factor', z.factor)+'</td></tr>'; }).join('')+'</tbody></table>';
+    h += '<div class="sec-t">Velocidad · ECOS por cada 100 m</div><p class="ayuda" style="margin-top:0">Tacos, lanzados, arrastres, vallas y todo lo escrito a ≥ «desde» % del máximo.</p>'+
+      '<table class="tb"><thead><tr><th>Tipo</th><th>Desde % del máximo</th><th>Por 100 m</th></tr></thead><tbody>'+
+      ['vmax','rv'].map(function(k){ var v = T.velocidad[k]; return '<tr><td>'+inp('velocidad.'+k+'.nombre', v.nombre, 'nom')+'</td><td>'+inp('velocidad.'+k+'.desde_pct', v.desde_pct)+'</td><td>'+inp('velocidad.'+k+'.por100', v.por100)+'</td></tr>'; }).join('')+'</tbody></table>';
+    h += '<div class="sec-t">Palabras → zona</div><p class="ayuda" style="margin-top:0">Cuando la fila no trae tiempo ni ritmo. Una por línea, «palabra = Z2». Manda la primera que aparezca.</p>'+
+      '<textarea data-t="palabras" style="min-height:150px">'+esc(T.palabras.map(function(p){ return p[0]+' = '+p[1]; }).join('\n'))+'</textarea>';
+    h += '</div><div>';
+    h += '<div class="sec-t">Pliometría · por salto o contacto</div><table class="tb"><tbody>'+
+      '<tr><td>Baja (pogos, comba, saltos suaves)</td><td>'+inp('saltos.baja', T.saltos.baja)+'</td></tr>'+
+      '<tr><td>Media (horizontales, vallas, cajón)</td><td>'+inp('saltos.media', T.saltos.media)+'</td></tr>'+
+      '<tr><td>Alta (drop jump, triples, al foso, completos)</td><td>'+inp('saltos.alta', T.saltos.alta)+'</td></tr></tbody></table>';
+    h += '<div class="sec-t">Gimnasio · por serie</div><table class="tb"><tbody>'+
+      '<tr><td>Fuerza máxima y olímpicos (≤5 reps, ≥70 % o con kg)</td><td>'+inp('gimnasio.maxima', T.gimnasio.maxima)+'</td></tr>'+
+      '<tr><td>Potencia y fuerza rápida (con salto, balón, reactivo)</td><td>'+inp('gimnasio.potencia', T.gimnasio.potencia)+'</td></tr>'+
+      '<tr><td>General e hipertrofia</td><td>'+inp('gimnasio.general', T.gimnasio.general)+'</td></tr>'+
+      '<tr><td>Preventivos y complementos</td><td>'+inp('gimnasio.preventivo', T.gimnasio.preventivo)+'</td></tr>'+
+      '<tr><td>Sesión «detalle pendiente» (estimado; suave ×0,5, descarga ×0,7, moderada ×0,8)</td><td>'+inp('gimnasio.sin_detalle', T.gimnasio.sin_detalle)+'</td></tr>'+
+      '<tr><td>Vuelta de «circuito de siempre» (estimado)</td><td>'+inp('gimnasio.circuito_vuelta', T.gimnasio.circuito_vuelta)+'</td></tr></tbody></table>';
+    h += '<div class="sec-t">Otros</div><table class="tb"><tbody>'+
+      '<tr><td>Calentamiento por nombres (fijo)</td><td>'+inp('calentamiento', T.calentamiento)+'</td></tr>'+
+      '<tr><td>Recuperación trotando: zona</td><td><select data-t="recuperacion.trote">'+T.zonas.map(function(z){ return '<option'+(z.id===T.recuperacion.trote?' selected':'')+'>'+esc(z.id)+'</option>'; }).join('')+'</select></td></tr>'+
+      '<tr><td>VAM si no hay test (km/h)</td><td>'+inp('supuestos.vam_sin_test', T.supuestos.vam_sin_test)+'</td></tr>'+
+      '<tr><td>Ritmo de un rodaje sin ritmo (min/km)</td><td><input type="text" data-t="supuestos.ritmo_cc" value="'+esc(T.supuestos.ritmo_cc)+'" style="width:72px"></td></tr>'+
+      '<tr><td>% VAM de una carrera sin ritmo ni %</td><td>'+inp('supuestos.pct_sin_ritmo', T.supuestos.pct_sin_ritmo)+'</td></tr>'+
+      '<tr><td>% VAM de «al 70-84 % del máximo» sin tiempo</td><td>'+inp('supuestos.pct_sprint_lento', T.supuestos.pct_sprint_lento)+'</td></tr></tbody></table>';
+    h += '<p class="ayuda">Los andando o pasivos entre series no suman. Los cambios se prueban arriba al momento; para toda la Academia, «Guardar la tabla».</p>';
+    h += '</div></div><div class="pie"><button type="button" class="btn pri" id="ec-guardar"'+(ST.sucio?'':' disabled')+'>Guardar la tabla</button>'+
+      '<button type="button" class="btn" id="ec-descartar"'+(ST.sucio?'':' disabled')+'>Descartar cambios</button>'+
+      '<button type="button" class="btn" id="ec-defecto">Volver a la de por defecto</button><span class="estado" id="ec-msg"></span></div>';
+    return h;
+  }
+  function ponValor(T, ruta, v){
+    var p = ruta.split('.'), o = T;
+    for (var i = 0; i < p.length - 1; i++) o = o[/^\d+$/.test(p[i]) ? +p[i] : p[i]];
+    var k = p[p.length-1], viejo = o[k];
+    if (typeof viejo === 'number'){ var n = leerNum(v); if (n == null) return false; o[k] = n; }
+    else o[k] = String(v).trim();
+    return true;
+  }
+  function marcarSucio(){
+    ST.sucio = true;
+    var e = document.getElementById('ec-estado'); if (e){ e.textContent = estadoTxt(); e.className = 'estado sucio'; }
+    ['ec-guardar','ec-descartar'].forEach(function(id){ var b = document.getElementById(id); if (b) b.disabled = false; });
+    var h2 = document.querySelector('#ec-res'); if (h2 && h2.previousElementSibling) h2.previousElementSibling.querySelector('small').textContent = 'con la tabla sin guardar';
+    calcular();
+  }
+
+  async function cargarSesiones(){
+    ST.sesiones = [];
+    if (!ST.aid || !ST.fecha) return;
+    var r = await sb.from('sesiones').select('id,titulo,bloques,publicada,archivada_en,clase_dia,momento').contains('atletas_ids', [ST.aid]).eq('fecha', ST.fecha);
+    ST.sesiones = (r.data||[]).filter(function(s){ return !s.archivada_en && s.clase_dia!=='descanso' && s.clase_dia!=='ausencia'; });
+    if (!ST.sesiones.some(function(s){ return s.id===ST.sid; })) ST.sid = ST.sesiones[0] ? ST.sesiones[0].id : '';
+    var s = ST.sesiones.filter(function(x){ return x.id===ST.sid; })[0];
+    if (s) ST.texto = bloquesATexto(s.bloques);
+  }
+
+  function enlazar(){
+    wrap.querySelectorAll('[data-modo]').forEach(function(b){ b.onclick = async function(){ ST.modo = b.getAttribute('data-modo'); if (ST.modo==='app'){ await cargarSesiones(); } pintar(); }; });
+    var at = document.getElementById('ec-at'); if (at) at.onchange = async function(){ ST.aid = at.value; if (ST.modo==='app') await cargarSesiones(); pintar(); };
+    var vm = document.getElementById('ec-vam'); if (vm) vm.oninput = function(){ ST.vamManual = vm.value.trim(); calcular(); };
+    var fe = document.getElementById('ec-fecha'); if (fe) fe.onchange = async function(){ ST.fecha = fe.value; await cargarSesiones(); pintar(); };
+    var se = document.getElementById('ec-ses'); if (se) se.onchange = function(){ ST.sid = se.value; var s = ST.sesiones.filter(function(x){ return x.id===ST.sid; })[0]; ST.texto = s ? bloquesATexto(s.bloques) : ''; pintar(); };
+    var tx = document.getElementById('ec-txt'); if (tx) tx.oninput = function(){ ST.texto = tx.value; calcular(); };
+    var ej = document.getElementById('ec-ejemplo'); if (ej) ej.onclick = function(){ ST.texto = PLANTILLA; pintar(); };
+    wrap.querySelectorAll('#ec-tabla [data-t]').forEach(function(el){
+      el.addEventListener(el.tagName==='SELECT' ? 'change' : 'input', function(){
+        var ruta = el.getAttribute('data-t'), ok = true;
+        if (ruta === 'palabras'){
+          ST.tabla.palabras = el.value.split('\n').map(function(l){ var m = /^\s*(.+?)\s*=\s*(Z\d)\s*$/i.exec(l); return m ? [m[1].toLowerCase(), m[2].toUpperCase()] : null; }).filter(Boolean);
+        } else ok = ponValor(ST.tabla, ruta, el.value);
+        el.style.borderColor = ok ? '' : 'var(--mal)';
+        marcarSucio();
+      });
+    });
+    var g = document.getElementById('ec-guardar'); if (g) g.onclick = async function(){
+      g.disabled = true; document.getElementById('ec-msg').textContent = 'Guardando…';
+      var r = await sb.rpc('academia_ecos_guardar', { p_tabla: ST.tabla });
+      if (r.error){ document.getElementById('ec-msg').textContent = 'No se ha guardado: '+r.error.message; g.disabled = false; return; }
+      ST.sucio = false; await cargarBase(); pintar(); document.getElementById('ec-msg').textContent = 'Guardada: la Academia ya la usa.';
+    };
+    var d = document.getElementById('ec-descartar'); if (d) d.onclick = function(){ ST.tabla = E.tablaCompleta(ST.guardada && ST.guardada.tabla); ST.sucio = false; pintar(); };
+    var df = document.getElementById('ec-defecto'); if (df) df.onclick = async function(){
+      if (!confirm('¿Volver a la tabla por defecto (la aprobada el 30-nov)? La guardada queda en el historial.')) return;
+      var r = await sb.rpc('academia_ecos_guardar', { p_tabla: null });
+      if (r.error){ document.getElementById('ec-msg').textContent = 'No se ha podido: '+r.error.message; return; }
+      ST.sucio = false; await cargarBase(); pintar(); document.getElementById('ec-msg').textContent = 'Vuelta a la de por defecto.';
+    };
+  }
+
+  await cargarBase();
+  if (ST.modo==='app') await cargarSesiones();
+  pintar();
+});
+</script>
+</body>
+</html>
