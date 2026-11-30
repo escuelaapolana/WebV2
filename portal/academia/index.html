@@ -1033,6 +1033,11 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (ST.vista==='semana') await cargarCP(D.atl.map(function(a){ return a.id; }), false);
     // ECOS: la semana y las 3 de antes (para la carga crónica). Motor en assets/js/academia-ecos.js
     if (ST.vista==='ecos') D.ecos = await window.APOLANA_ECOS.cargar(sb, { grupo:G, desde:sumar(ST.semana, -21), hasta:sumar(ST.semana, 6) });
+    // Análisis del grupo: los ECOS de esta semana (y las 3 de antes, para la crónica). Si falla, no tumba el resto.
+    if (ST.vista==='analisis' && window.APOLANA_ECOS){
+      var luA = lunesDe(hoyISO());
+      try { D.ecos = await window.APOLANA_ECOS.cargar(sb, { grupo:G, desde:sumar(luA, -21), hasta:sumar(luA, 6) }); } catch(e){ D.ecos = { error: String(e && e.message || e) }; }
+    }
     if (ST.vista==='carga' || (ST.vista==='ficha' && ST.fx.sub==='analisis')){
       // La versión que respondió cada registro, las lecturas revisadas y los objetivos (para la referencia de ritmo).
       var vids = []; Object.keys(D.reg).forEach(function(k){ var v = D.reg[k].sesion_version_id; if (v && vids.indexOf(v)===-1) vids.push(v); });
@@ -4732,6 +4737,28 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       'Aguda = la semana (lo hecho más lo que queda previsto); crónica = media de las 4 últimas semanas, esta incluida; la relación es aguda ÷ crónica (1 = como su media). Velocidad, saltos y gimnasio se cuentan por metros, saltos y series (los ECOS por minutos casi no los ven): son comparables entre semanas del mismo atleta, menos entre un velocista y un fondista.</p>';
     wrap.innerHTML = h;
   }
+  // Análisis del grupo: ECOS de esta semana por atleta (el detalle, en la vista ECOS y en el Análisis de cada uno)
+  function ecosGrupoHTML(){
+    var Ec = D.ecos, E = window.APOLANA_ECOS;
+    if (!Ec || !E) return '';
+    if (Ec.error) return '<section class="ac-caja"><h2>ECOS de esta semana</h2><p class="fx-sin">No se han podido calcular: '+esc(Ec.error)+'</p></section>';
+    var hoy = hoyISO(), lu = lunesDe(hoy), X = E.calcular(Ec, { hoy:hoy }), filas = '';
+    (D.atl||[]).filter(function(a){ return a.estado==='activo'; }).forEach(function(a){
+      var L = X[a.id] || []; if (!L.length) return;
+      var W = E.semanas(L.map(function(e){ return { fecha:e.fecha, plan:e.plan, hecho:e.hecho, estimado:e.estimado, estado:e.estado }; }), sumar(lu, -21), sumar(lu, 6)), w = W[W.length-1];
+      if (!w || !w.nSes) return;
+      filas += '<tr class="clic" data-an-ir="'+esc(a.id)+'"><td class="at"><a class="ac-nom" href="'+urlFicha(a.id)+'&fs=analisis">'+esc(a._n)+'</a></td>'+
+        '<td class="num"><b class="tg-v">'+E.cifra(w.plan)+'</b>'+(w.estimado ? '<span class="tg-f">'+E.cifra(w.estimado)+' est.</span>' : '')+'</td>'+
+        '<td class="num">'+E.cifra(w.hecho)+(w.futuroPlan ? '<span class="tg-f">hasta hoy</span>' : '')+'</td>'+
+        '<td class="num">'+(w.cronica!=null ? E.cifra(w.cronica) : '<span class="tg-n">·</span>')+'</td>'+
+        '<td class="num">'+(w.ratio!=null ? '<b class="tg-v">'+w.ratio.toFixed(2).replace('.', ',')+'</b>' : '<span class="tg-n">·</span>')+'</td>'+
+        '<td class="num">'+(w.sinConfirmar || '<span class="tg-n">·</span>')+'</td></tr>';
+    });
+    if (!filas) return '';
+    return '<section class="ac-caja"><h2>ECOS de esta semana<small>'+esc(fMedia(lu)+' – '+fMedia(sumar(lu, 6)))+' · carga objetiva planificada y hecha · <a class="ac-link" href="'+location.pathname+'?v=ecos">ver por días ›</a></small></h2>'+
+      '<div class="ac-scroll tg-scroll"><table class="tg-t"><thead><tr><th class="at">Atleta</th><th class="num">Planificado<small>semana</small></th><th class="num">Hecho</th><th class="num">Crónica<small>media 4 sem.</small></th><th class="num">Aguda / crónica</th><th class="num">Sin feedback<small>dadas por hechas</small></th></tr></thead><tbody>'+filas+'</tbody></table></div>'+
+      '<p class="nota">Lo hecho es lo planificado salvo «no hecha», ausencia o «a medias». Aguda / crónica: la semana entera (lo hecho más lo que queda previsto) frente a su media de 4 semanas; 1 = como su media. Toca un atleta para ver su evolución semana a semana.</p></section>';
+  }
   // Análisis del atleta: ECOS por semana (12 atrás, 4 por delante)
   function ecosAtletaHTML(){
     var Ec = FX && FX.ecos, aid = FX && FX.aid, E = window.APOLANA_ECOS;
@@ -4812,7 +4839,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     h += '<section class="ac-caja"><h2>Para mirar<small>solo lo que se sale de lo normal</small></h2>'+(para.length ? '<div class="ac-pend"><ul>'+para.slice(0, 8).map(function(x){
       return '<li><a class="ac-link" href="'+urlFicha(x.a.id)+'&fs=analisis"><b>'+esc(x.a._n)+'</b></a> · '+esc(x.t)+'<span class="o">'+esc(x.s)+'</span></li>'; }).join('')+'</ul></div>' : '<p class="ac-nada">Nada fuera de lo normal.</p>')+'</section>';
     h += '<div class="ac-scroll tg-scroll"><table class="tg-t"><thead><tr><th class="at">Atleta</th><th class="num">Feedback<small>4 semanas</small></th><th class="num">RPE<small>medio</small></th><th class="num">Último<small>feedback</small></th><th class="num">CMJ<small>cm</small></th><th class="num">RSI<small>10 pogos</small></th><th class="num">Revisar</th></tr></thead><tbody>'+filas.join('')+'</tbody></table></div>';
-    h += testsGrupoGraficaHTML(ST.tvTest) + curvasGrupoHTML(ST.cvTest);
+    h += ecosGrupoHTML() + testsGrupoGraficaHTML(ST.tvTest) + curvasGrupoHTML(ST.cvTest);
     h += '<p class="ac-ley">Feedback: sesiones con el plazo ya vencido que tienen respuesta del atleta (o tu registro), N de M, sin umbral. RPE: media de lo que respondieron. En CMJ y RSI, lo último y debajo el cambio frente al anterior (en verde, a mejor). Lo de cada atleta, con sus marcas, parciales y carga, en su análisis.</p>';
     wrap.innerHTML = h;
     wrap.querySelectorAll('tr[data-an-ir]').forEach(function(tr){ tr.addEventListener('click', function(e){ if (!e.target.closest('a')) location.href = urlFicha(tr.getAttribute('data-an-ir'))+'&fs=analisis'; }); });
