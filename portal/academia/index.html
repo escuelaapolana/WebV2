@@ -4745,6 +4745,16 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       'Aguda = la semana (lo hecho más lo que queda previsto); crónica = media de las 4 últimas semanas, esta incluida; la relación es aguda ÷ crónica (1 = como su media). Velocidad, saltos y gimnasio se cuentan por metros, saltos y series (los ECOS por minutos casi no los ven): son comparables entre semanas del mismo atleta, menos entre un velocista y un fondista.</p>';
     wrap.innerHTML = h;
   }
+  // «En corto» del Análisis: la carga de esta semana en ECOS (si no se pueden calcular, la frase de metros de antes)
+  function ecosEnCorto(aid, alternativa){
+    var Ec = FX && FX.ecos, E = window.APOLANA_ECOS;
+    if (!Ec || Ec.error || !E) return alternativa;
+    var hoy = hoyISO(), lu = lunesDe(hoy), L = (E.calcular(Ec, { hoy:hoy, atletas:[aid] })[aid] || []);
+    var W = E.semanas(L.map(function(e){ return { fecha:e.fecha, plan:e.plan, hecho:e.hecho, estimado:e.estimado, estado:e.estado }; }), sumar(lu, -21), sumar(lu, 6)), w = W[W.length-1];
+    if (!w || !w.nSes) return '<span class="fx-sin">Sin sesiones publicadas esta semana.</span>';
+    return '<span class="an-num">'+E.cifra(w.plan)+'</span> planificados · <span class="an-num">'+E.cifra(w.hecho)+'</span> hechos'+(w.futuroPlan ? ' hasta hoy' : '')+
+      (w.ratio!=null ? ' · <span class="an-num">'+w.ratio.toFixed(2).replace('.', ',')+'</span> frente a su media de 4 semanas' : '')+'.';
+  }
   // Capítulos del Análisis: un índice arriba (salta a cada tema) y un título por tema; los vacíos no salen
   function anCapitulos(C){
     C = C.filter(function(c){ return c[3] && String(c[3]).trim(); });
@@ -6018,7 +6028,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var b4 = f4.length ? esc(f4.slice(0, 2).join(' · ')) : '<span class="fx-sin">nada pendiente</span>';
     var resumen = '<section class="an-card"><h2 class="an-cab">En corto<span>'+(mov ? 'toca «ver datos»' : 'cada frase abre sus datos')+'</span></h2><div class="an-res">'+
       '<div><span class="an-et">Qué preparamos</span><p>'+(mov ? b1 : f1+fc)+'</p><small>'+esc(X.tem ? 'Temporada '+X.tem.nombre : '')+anVer('obj', d1)+'</small></div>'+
-      '<div><span class="an-et">Trabajo registrado</span><p>'+(mov ? b2 : f2)+'</p><small>'+esc(periodo)+' · solo metros'+anVer('trab', d2)+'</small></div>'+
+      '<div><span class="an-et">Carga esta semana</span><p>'+ecosEnCorto(X.aid, mov ? b2 : f2)+'</p><small>ECOS · los metros, en «Más detalle»'+anVer('trab', d2)+'</small></div>'+
       '<div><span class="an-et">Cómo responde</span><p>'+(mov ? b3 : f3)+'</p><small>'+esc(m3)+anVer('resp', d3)+'</small></div>'+
       '<div><span class="an-et">Conviene revisar</span><p>'+(mov ? b4 : (f4.length ? esc(f4.join(' · '))+'.' : '<span class="fx-sin">Nada pendiente de revisar.</span>'))+'</p><small>criterio: '+rv.dias+' días'+anVer('rev', d4)+'</small></div>'+
       '</div></section>';
@@ -6039,7 +6049,10 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         '<p class="nota">Suma de tramos '+esc(sTxt(r.sumaReal))+' frente al resultado '+esc(X.parc.marca.tiempo_display||sTxt(X.parc.marca.tiempo_segundos))+'; las subdivisiones no se suman dos veces.'+(r.sinPar.length ? ' '+plural(r.sinPar.length, 'tramo del modelo sin medir', 'tramos del modelo sin medir')+'.' : '')+(X.parc.intentos===1 ? ' Un solo intento: describe esa carrera, no un patrón.' : '')+
         ' <button type="button" class="ac-link" data-an-modelo="1">Modelo de parciales…</button></p></div></section>';
     } else gp = '<section class="an-card"><h2 class="an-cab">Parciales<span></span></h2><div class="an-in"><p class="fx-sin">Sin parciales registrados de '+esc(X.pr ? X.pr.nombre : 'esta prueba')+' en 12 meses.</p>'+(X.obj ? '<button type="button" class="ac-link" data-an-modelo="1">Modelo de parciales…</button>' : '')+'</div></section>';
-    var graficas = '<div class="an-dos">'+gm+gp+'</div>';
+    // Sin parciales apuntados, la tarjeta no sale (1-dic, Andrés): el modelo sigue a mano en una línea
+    var hayParc = !!X.parc && conParciales(X.pr);
+    var graficas = hayParc ? '<div class="an-dos">'+gm+gp+'</div>'
+      : gm + (conParciales(X.pr) && X.obj ? '<p class="nota" style="margin:-6px 0 14px">Sin parciales apuntados de '+esc(X.pr.nombre)+' en 12 meses. <button type="button" class="ac-link" data-an-modelo="1">Modelo de parciales…</button></p>' : '');
 
     // ---- Hasta 3 asuntos: observado · por comprobar · decisión ----
     var asu = [];
@@ -6123,11 +6136,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       '<div><span class="an-et">Medición real</span>'+(Pm && Pm.mejor ? '<b class="an-num">'+esc(anVal(Pm.mejor.v, u))+'</b><small>'+esc(anMarcaTxt(Pm.mejor.m))+'</small>' : '<span class="fx-sin">sin resultados comparables</span>')+'</div>'+
       '<div><span class="an-et">Objetivo individual acordado</span>'+(X.obj ? '<b class="an-num">'+esc(X.obj.objetivo_texto||anVal(X.obj.objetivo_num, u))+'</b><small>'+esc(X.tem.nombre)+'</small>' : '<span class="fx-sin">sin acordar</span>')+'</div>'+
       '<div class="'+(mins.length?'':'an-vacia')+'"><span class="an-et">Referencia externa</span>'+(mins.length ? mins.slice(0, 2).map(function(m){ return '<b class="an-num">'+esc(m.valor_texto||anVal(m.valor, u))+'</b><small>'+esc([m.campeonato, m.categoria, m.fuente_url ? 'fuente: '+m.fuente_url : 'fuente no consta'].filter(Boolean).join(' · '))+'</small>'; }).join('') : '<span class="fx-sin">ninguna cargada</span><small>Ej.: una mínima, con su circular y su periodo</small>')+'</div>'+
-      '<div class="an-vacia"><span class="an-et">Estimación de un modelo</span><span class="fx-sin">no se calcula</span><small>Hace falta un modelo identificado y revisado</small></div></div>'+
+      '</div>'+
       '<p class="nota">Sin equivalencias del tipo «para correr X necesita saltar Y». Manual y electrónico nunca en la misma tendencia.</p>';
-    var capCarga = ecosAtletaHTML() + cargaSemanasHTML() + planCiclosHTML();
+    var capCarga = ecosAtletaHTML() + planCiclosHTML(), metrosSem = cargaSemanasHTML();
     var capTests = testsAtletaGraficasHTML(X.aid) + analisisTestsHTML(X.aid) + curvasAtletaHTML(X.aid) + vamZonasHTML(X.aid);
     var pleg = '<div class="an-pleg">'+
+      (metrosSem ? '<details class="fx-sec"><summary><h2>Carga por semanas · metros</h2><span class="fx-ex">metros de carrera previstos y confirmados</span></summary><div class="fx-in">'+metrosSem+'</div></details>' : '')+
       '<details class="fx-sec"><summary><h2>Trabajo por contenido</h2><span class="fx-ex">metros por estado · otras unidades aparte</span></summary><div class="fx-in">'+trab+'</div></details>'+
       '<details class="fx-sec"><summary><h2>Respuesta a sesiones comparables</h2><span class="fx-ex">'+(X.comp.length ? plural(X.comp.length, 'fila comparable', 'filas comparables') : 'ninguna')+'</span></summary><div class="fx-in">'+comp+'</div></details>'+
       '<details class="fx-sec"><summary><h2>Cobertura de datos</h2><span class="fx-ex">'+esc('feedback '+ANC.cobTxt(X.tot.cob.feedback.num, X.tot.cob.feedback.den))+'</span></summary><div class="fx-in">'+cob+'</div></details>'+
@@ -6136,10 +6150,10 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       '</div>';
     h += anCapitulos([
       ['resumen', 'Lo esencial', 'en corto y lo que merece atención', capResumen],
-      ['carga', 'Carga y planificación', 'ECOS, metros de carrera y fase del ciclo', capCarga],
+      ['carga', 'Carga y planificación', 'ECOS por semana y por día, y fase del ciclo', capCarga],
       ['rend', 'Rendimiento'+(X.pr ? ' en '+X.pr.nombre : ''), 'marcas comparables y parciales', capRend],
       ['tests', 'Tests y fuerza', 'saltos, velocidad con carga, curvas y zonas de VAM', capTests],
-      ['mas', 'Más detalle', 'trabajo por contenido, sesiones comparables, cobertura, aspectos a trabajar y referencias', pleg]
+      ['mas', 'Más detalle', 'metros de carrera, trabajo por contenido, sesiones comparables, cobertura, aspectos a trabajar y referencias', pleg]
     ]);
     AN.det.comp = '<h3>Sesiones comparables</h3>'+comp; AN.det.cob = '<h3>Cobertura de datos</h3>'+cob;
     return h;
@@ -6211,8 +6225,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       ind('Resultado conocido · distancia', { num:co.resultado_m.num, den:co.resultado_m.den }, 'm obligatorios con resultado conocido'+(co.resultado_m.global ? ' · '+cifra(co.resultado_m.global, 'm')+' solo por «completa»' : ''))+
       ind('Clasificación', co.clasificacion, 'm hechos (confirmados o por «completa») con objetivo declarado en el bloque o revisado')+
       ind('Cargas', co.cargas, 'series realizadas con kg conocidos'+(co.cargas.global ? ' · '+co.cargas.global+' realizada'+(co.cargas.global>1?'s':'')+' solo por «completa» (declaración global, sin kg)' : '')+(co.cargas.no_realizadas ? ' · '+co.cargas.no_realizadas+' no realizadas (no necesitan kg)' : ''))+
-      ind('Método de los tiempos', co.metodo, 'tiempos apuntados con método conocido')+
-      ind('Lectura del plan', co.lectura, 'filas con la lectura revisada por el entrenador')+
+      (co.metodo && co.metodo.num ? ind('Método de los tiempos', co.metodo, 'tiempos apuntados con método conocido') : '')+
+      (co.lectura && co.lectura.num ? ind('Lectura del plan', co.lectura, 'filas con la lectura revisada por el entrenador') : '')+
       '</div><p class="nota">Lo futuro y lo que aún está en plazo no cuenta como carencia. Con poca cobertura, las cifras de arriba se leen con su aviso: una semana poco registrada no es una semana de poca carga.</p></div>';
 
     // --- sesiones y filas: de dónde sale todo ---
