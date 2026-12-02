@@ -37,6 +37,9 @@
 //   { a: "correo" } para mandarlo solo ahí y { simular: true } (semanal) para contar sin enviar.
 //   (y, de reserva, el enlace para pagar con tarjeta). { prueba_transf: true, a } manda un ejemplo.
 //
+// MIG 554 · { pausas: true } (cada día, 9:00) → a Adriana, los nadadores en pausa cuya vuelta
+//   prevista (revisar_el) es dentro de 7 días o ya ha llegado, con el mensaje para la familia.
+//
 //   supabase functions deploy natacion-cobro-aviso --no-verify-jwt --project-ref icaxokjsvhlreuwpyxeb
 // ============================================================
 
@@ -386,6 +389,59 @@ async function resumenSemanal(cuerpo: Record<string, unknown>) {
   return json({ ok: true, semanal: true, enviado: res, cuenta: { revisar: rev.length, impagos: imp.length, recibos: rec.length, transferencias: tra.length, sin_activar: sin.length, dejaron: dej.length, sin_cobro: sco.length } });
 }
 
+// ============================================================
+// MIG 554 · PAUSAS CON SEGUIMIENTO ({ pausas: true }, cada día a las 9:00)
+// Aviso interno a Adriana (Mario, 2-dic): una semana antes de la vuelta prevista
+// de un nadador en pausa y el mismo día (si sigue abierta). Con el mensaje para
+// preguntar a la familia si vuelve y lo que hay que hacer en cada caso.
+// { pausas: true, a: "correo" } → solo a ese correo y sin marcar; { simular: true } → solo cuenta.
+// ============================================================
+const DESTINOS_PAUSAS = ["garsaladri@gmail.com"];
+function msgVuelta(x: any) {
+  const quien = pila(x.nombre);
+  const cuando = String(x.revisar_el).split("-").reverse().slice(0, 2).join("/");
+  return `Buenos días.\n\nTe escribo porque ${quien} tenía prevista su vuelta a natación hacia el ${cuando}. ¿Qué tal está? ¿Tiene intención de volver?\n\nSi vuelve, nos dices desde qué día y le reactivamos su plaza${x.franjas ? ` (${x.franjas})` : ""} y la cuota. Si necesita más tiempo o no va a continuar, dínoslo también y lo dejamos organizado.\n\nMuchas gracias.\nUn saludo.`;
+}
+async function pausas(cuerpo: Record<string, unknown>) {
+  const r = await rest("rpc/natacion_pausas_por_avisar", { method: "POST", body: "{}" });
+  if (!r.ok) return json({ error: "base", detalle: r.datos }, 500);
+  const L: any[] = Array.isArray(r.datos) ? r.datos : [];
+  if (cuerpo.simular === true || !L.length) return json({ ok: true, pausas: true, cuenta: L.length, lista: L.map((x) => `${x.nombre} · ${x.cual} · ${x.revisar_el}`) });
+  const fecha = (d: string) => String(d).split("-").reverse().join("/");
+  const linea = (x: any) =>
+    `${escH(TIPO_TXT[x.tipo] ?? x.tipo)}: ${escH(x.motivo)}<br>` +
+    `<b>Vuelta prevista: ${escH(fecha(x.revisar_el))}</b>${x.cual === "dia" ? ' <b style="color:#B23B3B">(ya ha llegado)</b>' : ""}. ` +
+    `${x.sin_cobro ? "Cobro en pausa. " : ""}${x.guarda_plaza ? `Plaza guardada${x.franjas ? `: ${escH(x.franjas)}` : ""}.` : "Plaza libre."}` +
+    `${x.seguimiento === "sin_respuesta" ? ' <b style="color:#B23B3B">Ya se le preguntó y no contestó.</b>' : ""}` +
+    `${x.contacto ? `<br>Contacto: ${escH(capital(x.contacto))}` : ""}${x.email ? ` · ${escH(x.email)}` : ""}`;
+  const dia = L.filter((x) => x.cual === "dia"), prev = L.filter((x) => x.cual !== "dia");
+  const items = (G: any[]) => G.map((x) => persona(capital(x.nombre), linea(x), msgVuelta(x), x.telefono));
+  const cuerpoHtml =
+    bloque("Ya les tocaba volver", "Pregunta a la familia o al nadador si vuelve.", items(dia)) +
+    bloque("Vuelven la semana que viene", "Buen momento para preguntar si tienen intención de volver.", items(prev)) +
+    `<tr><td style="padding:16px 24px 0 24px"><p style="margin:0 0 6px;font-weight:700;color:#26374B">Qué hacer según lo que contesten</p>
+      <ul style="margin:0;padding-left:18px;color:#3f3f46;font-size:14px;line-height:1.6">
+        <li><b>Vuelve:</b> en Natación → Cuotas y cobros, abre su fila y pulsa <b>«Vuelve: reanudar el cobro»</b>.</li>
+        <li><b>No vuelve:</b> pulsa <b>«No vuelve: dar de baja»</b>. Se para el cobro y se libera su plaza para ofrecérsela a otra persona.</li>
+        <li><b>No contesta:</b> pulsa <b>«Sin respuesta»</b>. Sigue en pausa, sin cobrar, y te lo vuelvo a recordar en una semana.</li>
+        <li><b>Necesita más tiempo:</b> pulsa <b>«Revisar dentro de 4 semanas»</b>.</li>
+      </ul>
+      <p style="margin:8px 0 0;color:#71717a;font-size:13px">El cobro no se reanuda nunca solo: solo cuando pulses «Vuelve».</p></td></tr>`;
+  const c = { html: marco("Natación · pausas que revisar", `Hay <b>${L.length}</b> nadador${L.length > 1 ? "es" : ""} en pausa con la vuelta cerca:`, cuerpoHtml),
+    texto: `Natación · pausas que revisar: ${L.map((x) => `${capital(x.nombre)} (vuelta prevista ${fecha(x.revisar_el)})`).join("; ")}. Detalle en Natación → Cuotas y cobros.`,
+    asunto: `Natación · ${L.length === 1 ? `${capital(L[0].nombre)}: se acerca su vuelta` : `${L.length} pausas con la vuelta cerca`}` };
+  const a = String(cuerpo.a ?? "").trim().toLowerCase();
+  const destinos = a ? [a] : DESTINOS_PAUSAS;
+  const res: Record<string, boolean> = {};
+  for (const x of destinos) res[x] = await enviar(x, c);
+  if (!a && Object.values(res).some(Boolean)) {
+    if (dia.length) await rest("rpc/natacion_pausas_marcar", { method: "POST", body: JSON.stringify({ p_ids: dia.map((x) => x.id), p_cual: "dia" }) });
+    if (prev.length) await rest("rpc/natacion_pausas_marcar", { method: "POST", body: JSON.stringify({ p_ids: prev.map((x) => x.id), p_cual: "previo" }) });
+  }
+  console.log("[natacion-cobro-aviso] pausas", JSON.stringify(res), L.length);
+  return json({ ok: true, pausas: true, enviado: res, cuenta: L.length });
+}
+
 // Día 19: a Andrés, qué saldrá el 21 (simulación) + un ejemplo de cada correo.
 async function pre21(cuerpo: Record<string, unknown>) {
   const sim = await (await aviso21({ aviso21: true, simular: true })).json();
@@ -439,6 +495,8 @@ Deno.serve(async (req: Request) => {
   // --- 544 · resumen de los lunes y aviso previo al 21 ---
   if (cuerpo.semanal === true) return await resumenSemanal(cuerpo);
   if (cuerpo.pre21 === true) return await pre21(cuerpo);
+  // --- 554 · pausas con la vuelta cerca (aviso interno) ---
+  if (cuerpo.pausas === true) return await pausas(cuerpo);
   const prueba = cuerpo.prueba === true;
   // --- 431 · ejemplo del correo «mes a mes» ---
   if (cuerpo.prueba_mes === true) {

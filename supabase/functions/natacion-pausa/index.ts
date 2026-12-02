@@ -19,6 +19,18 @@
 //   { accion: "reanudar", situacion_id } → quita la pausa de Stripe (si la hay)
 //     y cierra la situación.
 //
+// MIG 554 · PAUSAS CON SEGUIMIENTO (Mario, 2-dic-2026):
+//   · Baja médica y ausencia van SIEMPRE «hasta nuevo aviso» (se ignora
+//     hasta_mes): el cobro nunca se reanuda solo. revisar_el = vuelta prevista;
+//     una semana antes y ese día le llega un aviso a Adriana (natacion-cobro-aviso).
+//   · { accion: "pausar", situacion_id } → en vez de crear otra situación,
+//     pone la pausa en la que ya existe (p. ej. una ausencia apuntada a mano).
+//   · { accion: "baja", situacion_id, nota? } → «No vuelve»: para el cobro
+//     (cancela la suscripción de Stripe y anula los recibos sin pagar), quita sus
+//     franjas y libera la plaza (natacion_dar_baja) y cierra la situación.
+//   · También acepta la cabecera x-cron-secret (tareas del sistema, con
+//     b.quien); por esa vía no hay baja: la da siempre una persona con sesión.
+//
 // Quién: natacion_cuotas_puede() (Mario, responsables de natación, admin),
 // comprobado con el JWT de quien llama.
 //
@@ -29,6 +41,13 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const STRIPE_KEY = Deno.env.get("STRIPE_SECRET_KEY_APOLANA") ?? "";
+const CRON_SECRET = (Deno.env.get("CRON_SECRET") ?? "").trim();
+function iguales(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a), eb = new TextEncoder().encode(b);
+  let dif = ea.length ^ eb.length;
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) dif |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  return dif === 0;
+}
 
 const ORIGENES_OK = [
   "https://atletismoapolana.com", "https://www.atletismoapolana.com", "https://escuelaapolana.github.io",
@@ -52,7 +71,7 @@ async function rest(ruta: string, init: RequestInit = {}, jwt?: string) {
   let d: any = null; try { d = t ? JSON.parse(t) : null; } catch { d = t; }
   return { ok: r.ok, estado: r.status, datos: d };
 }
-async function stripe(metodo: "GET" | "POST", ruta: string, campos?: Record<string, string>) {
+async function stripe(metodo: "GET" | "POST" | "DELETE", ruta: string, campos?: Record<string, string>) {
   const r = await fetch(`https://api.stripe.com/v1/${ruta}`, {
     method: metodo,
     headers: { Authorization: `Bearer ${STRIPE_KEY}`, ...(campos ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
@@ -74,20 +93,28 @@ Deno.serve(async (req: Request) => {
   if (o && !ORIGENES_OK.includes(o)) return responder({ error: "origen" }, 403, o);
   if (!SUPABASE_URL || !SERVICE_KEY || !STRIPE_KEY) return responder({ error: "config", mensaje: "No está configurado." }, 503, o);
 
-  // 1 · Sesión y permiso (lo decide la base con el JWT de quien llama)
-  const cab = req.headers.get("Authorization") ?? "";
-  const jwt = cab.toLowerCase().startsWith("bearer ") ? cab.slice(7).trim() : "";
-  if (!jwt) return responder({ error: "sesion", mensaje: "Vuelve a entrar en la app." }, 401, o);
-  const rU = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, Authorization: `Bearer ${jwt}` } });
-  if (!rU.ok) return responder({ error: "sesion", mensaje: "Vuelve a entrar en la app." }, 401, o);
-  const correo = String((await rU.json().catch(() => null))?.email ?? "").toLowerCase();
-  const rP = await rest("rpc/natacion_cuotas_puede", { method: "POST", body: "{}" }, jwt);
-  if (!rP.ok || rP.datos !== true) return responder({ error: "permiso", mensaje: "Solo quien lleva la natación puede pausar cuotas." }, 403, o);
-  const rN = await rest(`perfiles?select=nombre&email=eq.${encodeURIComponent(correo)}&limit=1`);
-  const quien = String(rN.datos?.[0]?.nombre ?? "").trim() || correo;
-
   let b: Record<string, any> = {};
   try { b = await req.json(); } catch { /* vacío */ }
+
+  // 1 · Sesión y permiso (lo decide la base con el JWT de quien llama).
+  //     554 · O tarea del sistema con x-cron-secret (sin baja).
+  const sec = (req.headers.get("x-cron-secret") ?? "").trim();
+  const sistema = !!sec && !!CRON_SECRET && iguales(sec, CRON_SECRET);
+  let jwt = "", quien = "";
+  if (sistema) {
+    quien = String(b.quien ?? "").trim() || "Sistema";
+  } else {
+    const cab = req.headers.get("Authorization") ?? "";
+    jwt = cab.toLowerCase().startsWith("bearer ") ? cab.slice(7).trim() : "";
+    if (!jwt) return responder({ error: "sesion", mensaje: "Vuelve a entrar en la app." }, 401, o);
+    const rU = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: ANON_KEY || SERVICE_KEY, Authorization: `Bearer ${jwt}` } });
+    if (!rU.ok) return responder({ error: "sesion", mensaje: "Vuelve a entrar en la app." }, 401, o);
+    const correo = String((await rU.json().catch(() => null))?.email ?? "").toLowerCase();
+    const rP = await rest("rpc/natacion_cuotas_puede", { method: "POST", body: "{}" }, jwt);
+    if (!rP.ok || rP.datos !== true) return responder({ error: "permiso", mensaje: "Solo quien lleva la natación puede pausar cuotas." }, 403, o);
+    const rN = await rest(`perfiles?select=nombre&email=eq.${encodeURIComponent(correo)}&limit=1`);
+    quien = String(rN.datos?.[0]?.nombre ?? "").trim() || correo;
+  }
   const accion = String(b.accion ?? "");
   const hoy = ymdMadrid(Math.floor(Date.now() / 1000));
   const sello = `${hoy.slice(8, 10)}/${hoy.slice(5, 7)}/${hoy.slice(0, 4)}`;
@@ -111,6 +138,51 @@ Deno.serve(async (req: Request) => {
     return responder({ ok: true, reanudada: true }, 200, o);
   }
 
+  // ---------------- 554 · BAJA («No vuelve») ----------------
+  if (accion === "baja") {
+    if (sistema) return responder({ error: "permiso", mensaje: "La baja la tiene que dar una persona desde la app." }, 403, o);
+    const rS = await rest(`natacion_situaciones?select=*&id=eq.${encodeURIComponent(String(b.situacion_id ?? ""))}&limit=1`);
+    const sit = rS.datos?.[0];
+    if (!sit || sit.estado !== "abierta") return responder({ error: "no_existe", mensaje: "Esa situación ya está cerrada." }, 404, o);
+    const hechos: string[] = [];
+    const rQ = await rest(`cuotas_entreno?select=id,nota,stripe_subscription_id&origen=eq.natacion` +
+      `&atleta_id=eq.${encodeURIComponent(sit.atleta_id)}&suscripcion_estado=neq.cancelada`);
+    for (const q of (Array.isArray(rQ.datos) ? rQ.datos : [])) {
+      if (q.stripe_subscription_id) {
+        const g = await stripe("GET", `subscriptions/${encodeURIComponent(q.stripe_subscription_id)}`);
+        if (g.ok && g.datos && !["canceled", "incomplete_expired"].includes(String(g.datos.status))) {
+          const d = await stripe("DELETE", `subscriptions/${encodeURIComponent(q.stripe_subscription_id)}`);
+          if (!d.ok) return responder({ error: "stripe", mensaje: d.datos?.error?.message ?? "Stripe no ha respondido: no se ha dado de baja." }, 502, o);
+          hechos.push("suscripción de Stripe cancelada");
+        }
+      }
+      const rR = await rest(`pagos?select=id&cuota_entreno_id=eq.${q.id}&anulado=is.false&estado=neq.pagado`);
+      let an = 0;
+      for (const p of (Array.isArray(rR.datos) ? rR.datos : [])) {
+        const a = await rest(`pagos?id=eq.${p.id}&estado=neq.pagado`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ anulado: true, anulado_en: new Date().toISOString(), anulado_motivo: "Baja de natación (no vuelve tras la pausa)" }) });
+        if (a.ok) an++;
+      }
+      if (an) hechos.push(`${an} recibo${an > 1 ? "s" : ""} sin pagar anulado${an > 1 ? "s" : ""}`);
+      const notaQ = [String(q.nota ?? "").trim(), `Baja el ${sello} por ${quien} (no vuelve tras la pausa)`].filter(Boolean).join(" · ").slice(0, 1000);
+      await rest(`cuotas_entreno?id=eq.${q.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ suscripcion_estado: "cancelada", cobro_abierto: false, nota: notaQ }) });
+    }
+    const rB = await rest("rpc/natacion_dar_baja", { method: "POST", body: JSON.stringify({ p_atleta: sit.atleta_id }) }, jwt);
+    if (!rB.ok) {
+      console.error("[natacion-pausa] baja sin franjas:", JSON.stringify(rB.datos));
+      return responder({ error: "base", mensaje: `El cobro está parado${hechos.length ? ` (${hechos.join(", ")})` : ""}, pero no se han podido quitar sus franjas. Avisa a Andrés.` }, 500, o);
+    }
+    const fr = Number(rB.datos?.franjas ?? 0);
+    if (fr) hechos.push(`${fr} franja${fr > 1 ? "s" : ""} liberada${fr > 1 ? "s" : ""}`);
+    const nota = String(b.nota ?? "").trim();
+    await rest(`natacion_situaciones?id=eq.${sit.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ estado: "cerrada", cerrada_en: new Date().toISOString(), seguimiento: null,
+        cierre_nota: `No vuelve: baja el ${sello} por ${quien}${nota ? `: ${nota}` : ""}` }) });
+    console.log("[natacion-pausa] baja", quien, sit.atleta_id, hechos.join(" · "));
+    return responder({ ok: true, baja: true, detalle: hechos.length ? `Hecho: ${hechos.join(", ")}.` : "Hecho." }, 200, o);
+  }
+
   if (accion !== "pausar") return responder({ error: "accion", mensaje: "Acción no reconocida." }, 400, o);
 
   // ---------------- PAUSAR ----------------
@@ -118,7 +190,9 @@ Deno.serve(async (req: Request) => {
   const tipo = String(b.tipo ?? "");
   const motivo = String(b.motivo ?? "").trim();
   const desde = String(b.desde_mes ?? "");
-  const hasta = b.hasta_mes ? String(b.hasta_mes) : null;
+  // 554 · baja médica y ausencia: siempre hasta nuevo aviso (el cobro no se reanuda solo).
+  const hasta = b.hasta_mes && !["baja_medica", "ausencia"].includes(tipo) ? String(b.hasta_mes) : null;
+  const sitPrevia = b.situacion_id ? String(b.situacion_id) : "";
   if (!atletaId || !TIPOS.includes(tipo) || !motivo) return responder({ error: "datos", mensaje: "Falta el tipo o el motivo." }, 400, o);
   if (!/^\d{4}-\d{2}$/.test(desde) || (hasta && !/^\d{4}-\d{2}$/.test(hasta))) return responder({ error: "datos", mensaje: "Los meses van como AAAA-MM." }, 400, o);
   if (hasta && hasta < desde) return responder({ error: "datos", mensaje: "El último mes sin cobrar no puede ser anterior al primero." }, 400, o);
@@ -164,11 +238,14 @@ Deno.serve(async (req: Request) => {
     detalle = "El enlace no estaba activado: solo queda apuntado (no le llegará «actívala»).";
   }
 
-  const ins = await rest("natacion_situaciones", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({
+  const fila = {
     atleta_id: atletaId, cuota_id: q.id, tipo, motivo, revisar_el: revisar, guarda_plaza: b.guarda_plaza !== false,
     sin_cobro: true, cobro_desde: `${desde}-01`, cobro_hasta: hasta ? `${hasta}-01` : null,
-    stripe_pausa: stripePausa, stripe_resumes_at: resumes ? new Date(resumes * 1000).toISOString() : null, creado_por: quien,
-  }) });
+    stripe_pausa: stripePausa, stripe_resumes_at: resumes ? new Date(resumes * 1000).toISOString() : null,
+  };
+  const ins = sitPrevia   // 554 · pausa sobre una situación que ya estaba apuntada
+    ? await rest(`natacion_situaciones?id=eq.${encodeURIComponent(sitPrevia)}&estado=eq.abierta`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(fila) })
+    : await rest("natacion_situaciones", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...fila, creado_por: quien }) });
   if (!ins.ok) {
     console.error("[natacion-pausa] no se pudo apuntar:", JSON.stringify(ins.datos));
     return responder({ error: "base", mensaje: `La pausa ${stripePausa ? "está hecha en Stripe" : "está hecha"}, pero no se ha podido apuntar. Avisa a Andrés.` }, 500, o);

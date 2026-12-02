@@ -642,12 +642,13 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
 
   // ---------- 543 · situaciones y pausa ----------
   var TIPOS_SIT = { baja_medica:'Baja médica', ausencia:'Ausencia temporal', exencion:'Exención', rebaja:'Rebaja', transferencia:'Transferencia', otra:'Otra' };
+  var SIT_VUELTA = { baja_medica: 1, ausencia: 1 };   // 554 · pausas con vuelta prevista y seguimiento
   function sitAbiertas(id){ return ((S.sit && S.sit[id]) || []).filter(function(v){ return v.estado === 'abierta'; }); }
   function mesTxt(iso){ return iso ? MESES[+String(iso).slice(5, 7) - 1] + ' ' + String(iso).slice(0, 4) : ''; }
   function sitTxt(id){
     var L = sitAbiertas(id); if (!L.length) return '';
     var v = L[0], vencida = v.revisar_el && v.revisar_el <= hoyISO();
-    return ' · <span class="sg">' + esc((TIPOS_SIT[v.tipo] || v.tipo).toLowerCase() + (v.sin_cobro ? ' · en pausa' : '') + (vencida ? ' · revisar' : '')) + '</span>';
+    return ' · <span class="sg">' + esc((TIPOS_SIT[v.tipo] || v.tipo).toLowerCase() + (v.sin_cobro ? ' · en pausa' : '') + (v.seguimiento === 'sin_respuesta' ? ' · sin respuesta' : '') + (vencida ? ' · revisar' : '')) + '</span>';
   }
   function mesesOpc(desdeIso, sel, conNuevoAviso){
     var h = conNuevoAviso ? '<option value=""' + (!sel ? ' selected' : '') + '>Hasta nuevo aviso</option>' : '', p = partes(desdeIso);
@@ -663,12 +664,15 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (L.length || S.sitForm[id]) h += '<div class="cu-sec-lab">Situación</div>';
     L.forEach(function(v){
       var cobro = v.sin_cobro ? 'Sin cobrar ' + (v.cobro_hasta ? 'de ' + mesTxt(v.cobro_desde) + ' a ' + mesTxt(v.cobro_hasta) : 'desde ' + mesTxt(v.cobro_desde) + ' hasta nuevo aviso') + '. ' : '';
-      var rev = v.revisar_el ? (v.revisar_el <= hoyISO() ? '<b style="color:#B23B3B">Toca revisarla (' + esc(ddmm(v.revisar_el)) + ')</b>. ' : 'Revisar el ' + esc(ddmm(v.revisar_el)) + '. ') : '';
+      var rev = v.revisar_el ? (v.revisar_el <= hoyISO() ? '<b style="color:#B23B3B">Toca revisarla (' + esc(ddmm(v.revisar_el)) + ')</b>. ' : (SIT_VUELTA[v.tipo] ? 'Vuelta prevista: ' : 'Revisar el ') + esc(ddmm(v.revisar_el)) + '. ') : '';
+      if (v.seguimiento === 'sin_respuesta') rev += '<b style="color:#B23B3B">Sin respuesta</b>. ';
       h += '<div class="cu-cobro-det" style="margin-top:0"><b>' + esc(TIPOS_SIT[v.tipo] || v.tipo) + '</b>: ' + esc(v.motivo) + '<br>' + esc(cobro) + rev +
         esc(v.guarda_plaza ? 'Plaza guardada.' : 'Plaza libre.') + ' <span style="color:var(--texto-tenue,#9A927F)">(' + esc(v.creado_por || '') + ', ' + esc(ddmm(String(v.creado_en).slice(0, 10))) + ')</span></div>' +
         '<div class="cu-acc" style="margin-top:6px">' +
-          (v.sin_cobro ? '<button type="button" class="cu-btn peq" data-sit-reanudar="' + esc(v.id) + '" data-atleta="' + esc(id) + '">Reanudar el cobro</button>'
-                       : '<button type="button" class="cu-btn peq sec" data-sit-cerrar="' + esc(v.id) + '" data-atleta="' + esc(id) + '">Cerrar</button>') +
+          (v.sin_cobro ? '<button type="button" class="cu-btn peq" data-sit-reanudar="' + esc(v.id) + '" data-atleta="' + esc(id) + '">Vuelve: reanudar el cobro</button>'
+                       : '<button type="button" class="cu-btn peq sec" data-sit-cerrar="' + esc(v.id) + '" data-atleta="' + esc(id) + '">' + (SIT_VUELTA[v.tipo] ? 'Vuelve: cerrar' : 'Cerrar') + '</button>') +
+          ((v.sin_cobro || SIT_VUELTA[v.tipo]) ? '<button type="button" class="cu-btn peq sec" data-sit-baja="' + esc(v.id) + '" data-atleta="' + esc(id) + '">No vuelve: dar de baja</button>' +
+            '<button type="button" class="cu-btn peq sec" data-sit-sinresp="' + esc(v.id) + '" data-atleta="' + esc(id) + '">Sin respuesta</button>' : '') +
           '<button type="button" class="cu-btn peq sec" data-sit-posponer="' + esc(v.id) + '" data-atleta="' + esc(id) + '">Revisar dentro de 4 semanas</button></div>';
     });
     if (S.sitForm[id]){
@@ -682,13 +686,13 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         (tieneCobro
           ? '<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" data-sf="sincobro" checked> No cobrarle</label>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px"><label style="display:grid;gap:4px">Desde<select data-sf="desde">' + mesesOpc(hoyISO(), mIni, false) + '</select></label>' +
-            '<label style="display:grid;gap:4px">Hasta (incluido)<select data-sf="hasta">' + mesesOpc(hoyISO(), mIni, true) + '</select></label></div>'
+            '<label style="display:grid;gap:4px">Hasta (incluido; en baja médica y ausencia, hasta que vuelva)<select data-sf="hasta">' + mesesOpc(hoyISO(), mIni, true) + '</select></label></div>'
           : '<div class="cu-cobro-det" style="margin:0">No tiene cobro vivo: solo se apunta la situación.</div>') +
-        '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;font-size:13px"><label style="display:grid;gap:4px">Revisar el<input type="date" data-sf="revisar" value="' + rev + '"></label>' +
+        '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;font-size:13px"><label style="display:grid;gap:4px">Vuelta prevista / revisar el<input type="date" data-sf="revisar" value="' + rev + '"></label>' +
         '<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" data-sf="plaza" checked> Guardarle la plaza</label></div>' +
         '<div class="cu-acc" style="margin-top:2px"><button type="button" class="cu-btn peq verde" data-sit-guardar="' + esc(id) + '">Guardar</button>' +
         '<button type="button" class="cu-btn peq sec" data-sit-form-cerrar="' + esc(id) + '">Cancelar</button></div>' +
-        '<div class="cu-cobro-det" style="margin:0">Ausencia por motivos personales: normalmente sin guardar la plaza. Baja médica: plaza guardada y revisión cada 4 semanas.</div>' +
+        '<div class="cu-cobro-det" style="margin:0">Ausencia por motivos personales: normalmente sin guardar la plaza. Baja médica: plaza guardada y revisión cada 4 semanas. En las dos, el cobro no vuelve solo: una semana antes de la vuelta prevista te llega un aviso para preguntar a la familia.</div>' +
       '</div>';
     }
     return h;
@@ -698,7 +702,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var val = function(k){ var e = f.querySelector('[data-sf="' + k + '"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; };
     var tipo = val('tipo'), motivo = String(val('motivo') || '').trim(), sinCobro = !!val('sincobro') && !!x.cobro_id;
     if (!motivo){ toast('Escribe el motivo.'); return; }
-    var desde = val('desde'), hasta = val('hasta') || null;
+    var desde = val('desde'), hasta = SIT_VUELTA[tipo] ? null : (val('hasta') || null);   // 554 · nunca se reanuda solo
     if (sinCobro && hasta && hasta < desde){ toast('«Hasta» no puede ser antes que «desde».'); return; }
     if (sinCobro && !confirm('¿No cobrar a ' + nombreDe(x) + ' ' + (hasta ? 'de ' + mesTxt(desde + '-01') + ' a ' + mesTxt(hasta + '-01') : 'desde ' + mesTxt(desde + '-01') + ' hasta nuevo aviso') + '?\n\nMotivo: ' + motivo)) return;
     var b = f.querySelector('[data-sit-guardar]'); if (b){ b.disabled = true; b.textContent = 'Guardando…'; }
@@ -725,6 +729,25 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var msg = r && r.error ? await errFn(r.error) : null;
     if (msg){ toast(msg); return; }
     toast('Cobro reanudado.'); await cargar(); pintarLista();
+  }
+  // 554 · «No vuelve»: para el cobro, quita sus franjas y libera la plaza.
+  async function bajaSit(sid, id){
+    var x = porId(id), n = x ? nombreDe(x) : 'este nadador';
+    if (!confirm('¿Dar de baja a ' + n + '?\n\nSe para su cobro (también en Stripe), se quitan sus franjas y su plaza queda libre para otra persona.')) return;
+    var nota = prompt('Nota (opcional): p. ej. «la madre dice que no vuelve este curso»', '');
+    if (nota == null) return;
+    var r = await sb.functions.invoke('natacion-pausa', { body: { accion: 'baja', situacion_id: sid, nota: nota } });
+    var msg = r && r.error ? await errFn(r.error) : null;
+    if (msg){ toast(msg); return; }
+    toast((r.data && r.data.detalle) || 'Baja hecha.'); await cargar(); pintarLista();
+  }
+  // 554 · «Sin respuesta»: sigue en pausa y se vuelve a avisar en una semana.
+  async function sinRespSit(sid){
+    var nota = prompt('Sin respuesta. Nota (opcional): p. ej. «WhatsApp el 7-ene, sin contestar»', '');
+    if (nota == null) return;
+    var r = await sb.rpc('natacion_situacion_sin_respuesta', { p_id: sid, p_nota: nota });
+    if (r.error){ toast(humano(r.error, 'apuntar el seguimiento')); return; }
+    toast('Sigue en pausa. Te lo recuerdo el ' + ddmm(r.data) + '.'); await cargar(); pintarLista();
   }
   async function cerrarSit(sid, posponer){
     var d = new Date(); d.setDate(d.getDate() + 28);
@@ -1237,6 +1260,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if ((b = t.closest('[data-sit-form-cerrar]'))){ delete S.sitForm[b.getAttribute('data-sit-form-cerrar')]; pintarFila(b.getAttribute('data-sit-form-cerrar')); return; }
     if ((b = t.closest('[data-sit-guardar]'))){ guardarSit(b.getAttribute('data-sit-guardar')); return; }
     if ((b = t.closest('[data-sit-reanudar]'))){ reanudarSit(b.getAttribute('data-sit-reanudar'), b.getAttribute('data-atleta')); return; }
+    if ((b = t.closest('[data-sit-baja]'))){ bajaSit(b.getAttribute('data-sit-baja'), b.getAttribute('data-atleta')); return; }
+    if ((b = t.closest('[data-sit-sinresp]'))){ sinRespSit(b.getAttribute('data-sit-sinresp')); return; }
     if ((b = t.closest('[data-sit-cerrar]'))){ cerrarSit(b.getAttribute('data-sit-cerrar'), false); return; }
     if ((b = t.closest('[data-sit-posponer]'))){ cerrarSit(b.getAttribute('data-sit-posponer'), true); return; }
     if ((b = t.closest('[data-recibo-pagado]'))){ marcarPagado(b.getAttribute('data-recibo-pagado'), b.getAttribute('data-atleta')); return; }
