@@ -119,6 +119,55 @@ Deno.serve(async (req: Request) => {
   const hoy = ymdMadrid(Math.floor(Date.now() / 1000));
   const sello = `${hoy.slice(8, 10)}/${hoy.slice(5, 7)}/${hoy.slice(0, 4)}`;
 
+  // ---------------- CAMBIAR IMPORTE (2-dic-2026) ----------------
+  // { accion: "importe", cuota_id, importe_cent, motivo? }
+  // Cambia lo que se cobra a partir del PRÓXIMO recibo, sin que la persona
+  // vuelva a meter la tarjeta: en Stripe se sustituye el precio de la
+  // suscripción (sin prorrateo); en «mes a mes» / transferencia basta con la
+  // base. Caso: Elvira Gómez, socia, a la que se cobraba la tarifa de no socio.
+  if (accion === "importe") {
+    const cuotaId = String(b.cuota_id ?? "").trim();
+    const cent = Math.round(Number(b.importe_cent));
+    if (!cuotaId || !(cent >= 100 && cent <= 100000)) return responder({ error: "datos", mensaje: "Importe no válido." }, 400, o);
+    const rQ = await rest(`cuotas_entreno?select=id,importe_cent,stripe_subscription_id,suscripcion_estado,nota,origen,concepto&id=eq.${encodeURIComponent(cuotaId)}&limit=1`);
+    const q = rQ.datos?.[0];
+    if (!q) return responder({ error: "datos", mensaje: "No encuentro esa cuota." }, 404, o);
+    if (q.origen !== "natacion") return responder({ error: "datos", mensaje: "Solo cuotas de natación." }, 400, o);
+    const antes = Number(q.importe_cent) || 0;
+    if (antes === cent) return responder({ ok: true, detalle: "Ya tenía ese importe." }, 200, o);
+    let detalle = "Cambiado en la app.";
+    if (q.stripe_subscription_id && q.suscripcion_estado !== "cancelada") {
+      const rS = await stripe("GET", `subscriptions/${q.stripe_subscription_id}`);
+      const it = rS.datos?.items?.data?.[0];
+      if (!rS.ok || !it) return responder({ error: "stripe", mensaje: "No he podido leer su domiciliación en Stripe." }, 502, o);
+      const rec = it.price?.recurring ?? {};
+      // El producto que creó el pago de entonces queda inactivo y Stripe no
+      // deja colgarle precios: se crea un precio nuevo (con su producto) y se
+      // pone en la suscripción.
+      const rP = await stripe("POST", "prices", {
+        currency: String(it.price?.currency ?? "eur"),
+        unit_amount: String(cent),
+        "recurring[interval]": String(rec.interval ?? "month"),
+        "recurring[interval_count]": String(rec.interval_count ?? 1),
+        "product_data[name]": String(q.concepto || it.price?.nickname || "Cuota de natación").slice(0, 200),
+      });
+      if (!rP.ok || !rP.datos?.id) return responder({ error: "stripe", mensaje: "Stripe no ha creado el precio nuevo: " + String(rP.datos?.error?.message ?? rP.estado) }, 502, o);
+      const campos: Record<string, string> = {
+        "items[0][id]": it.id,
+        "items[0][price]": rP.datos.id,
+        "proration_behavior": "none",
+      };
+      const rU = await stripe("POST", `subscriptions/${q.stripe_subscription_id}`, campos);
+      if (!rU.ok) return responder({ error: "stripe", mensaje: "Stripe no ha aceptado el cambio: " + String(rU.datos?.error?.message ?? rU.estado) }, 502, o);
+      detalle = "Cambiado también en Stripe: el próximo cobro ya sale con el importe nuevo.";
+    }
+    const motivo = String(b.motivo ?? "").trim().slice(0, 300);
+    const nota = `${q.nota ? q.nota + " · " : ""}${sello}: importe ${(antes / 100).toFixed(2).replace(".", ",")} € → ${(cent / 100).toFixed(2).replace(".", ",")} € (${quien}${motivo ? ": " + motivo : ""}).`;
+    await rest(`cuotas_entreno?id=eq.${encodeURIComponent(cuotaId)}`, { method: "PATCH", body: JSON.stringify({ importe_cent: cent, nota }) });
+    console.log("[natacion-pausa] importe", quien, cuotaId, antes, cent);
+    return responder({ ok: true, detalle }, 200, o);
+  }
+
   // ---------------- REANUDAR ----------------
   if (accion === "reanudar") {
     const rS = await rest(`natacion_situaciones?select=*&id=eq.${encodeURIComponent(String(b.situacion_id ?? ""))}&limit=1`);

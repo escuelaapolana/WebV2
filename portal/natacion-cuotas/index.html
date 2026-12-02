@@ -634,6 +634,27 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     }
     return '<details class="cu-hist" data-hist="' + esc(id) + '"' + (ab ? ' open' : '') + ' style="margin-top:12px"><summary class="cu-sec-lab" style="cursor:pointer;margin:0">Historial de pagos</summary>' + cuerpo + '</details>';
   }
+  /* 2-dic-2026 · Cambiar el importe de una cuota (p. ej. una socia a la que se
+     cobraba la tarifa de no socio). En Stripe cambia el precio de la
+     suscripción sin prorrateo: vale desde el próximo cobro. */
+  async function cambiarImporte(id, btn){
+    var x = (S.lista || []).filter(function(y){ return String(y.atleta_id || y.id) === String(id) || y.id === id; })[0];
+    if (!x || !x.cobro_id) return;
+    var prop = cuotaPropuesta(x), act = Number(x.cobro_importe) || 0;
+    var txt = prompt('¿Cuánto se le cobra ' + textoPer(x.cobro_periodicidad) + ' a ' + nombreDe(x) + '? Ahora: ' + eur(act) + (prop && prop !== act ? ' · por su tarifa le tocaría ' + eur(prop) : '') + '.\nVale desde el próximo cobro.', String(prop && prop !== act ? prop : act).replace('.', ','));
+    if (txt == null) return;
+    var n = Number(String(txt).replace(',', '.').replace(/[^\d.]/g, ''));
+    if (!(n >= 1)) { toast('Importe no válido'); return; }
+    var motivo = prompt('Motivo (se apunta en su cuota):', prop && Math.abs(n - prop) < 0.01 && x.es_socio ? 'Es socia/o: tarifa de socio' : '');
+    if (motivo == null) return;
+    btn.disabled = true;
+    var r = await sb.functions.invoke('natacion-pausa', { body: { accion: 'importe', cuota_id: x.cobro_id, importe_cent: Math.round(n * 100), motivo: motivo } });
+    btn.disabled = false;
+    var d = r && r.data;
+    if (r.error || !d || !d.ok) { toast((d && d.mensaje) || 'No se ha podido cambiar'); return; }
+    toast(d.detalle || 'Importe cambiado');
+    await cargar(); pintar();
+  }
   async function cargarHist(id){
     var r = await sb.rpc('natacion_pagos_de', { p_atleta: id });
     S.hist[id] = r.error ? null : (r.data || []);
@@ -820,6 +841,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       h += '<button type="button" class="cu-btn peq' + (pideCobro(x) ? '' : ' sec') + '" data-crear="' + esc(id) + '">Crear enlace de pago</button>';
     }
     if (!S.sitForm[id]) h += '<button type="button" class="cu-btn peq sec" data-sit-form-abrir="' + esc(id) + '">' + (x.cobro_id ? 'Pausar la cuota o apuntar baja' : 'Apuntar baja o situación') + '</button>';   // 543
+    // 2-dic · cambiar lo que se le cobra (también en Stripe, sin volver a meter la tarjeta)
+    if (x.cobro_id && x.cobro_estado !== 'cancelada') h += '<button type="button" class="cu-btn peq sec" data-importe="' + esc(id) + '">Cambiar importe</button>';
     if (x.codigo){
       h += '<button type="button" class="cu-btn peq sec" data-ficha=""' + esc(id) + '">Abrir su ficha</button>';
     }
@@ -1256,6 +1279,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     }
     if ((b = t.closest('[data-rango]'))){ var rg = rango(b.getAttribute('data-rango')); S.exp.desde = rg[0]; S.exp.hasta = rg[1]; pintarExp(); return; }
     if ((b = t.closest('[data-exportar]'))){ if (!S.exp.cargando) exportar(); return; }
+    if ((b = t.closest('[data-importe]'))){ cambiarImporte(b.getAttribute('data-importe'), b); return; }
     if ((b = t.closest('[data-sit-form-abrir]'))){ S.sitForm[b.getAttribute('data-sit-form-abrir')] = true; pintarFila(b.getAttribute('data-sit-form-abrir')); return; }
     if ((b = t.closest('[data-sit-form-cerrar]'))){ delete S.sitForm[b.getAttribute('data-sit-form-cerrar')]; pintarFila(b.getAttribute('data-sit-form-cerrar')); return; }
     if ((b = t.closest('[data-sit-guardar]'))){ guardarSit(b.getAttribute('data-sit-guardar')); return; }
