@@ -34,6 +34,12 @@
   .lista li { display:flex; align-items:center; gap:10px; font-size:15px; color:var(--navy,#26374B); }
   .pin { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; font-size:13px; flex:0 0 auto; }
   .pin.si { background:#E8F3EC; color:#2E9E5B; } .pin.no { background:#F7E4DE; color:#9A4A2E; }
+  /* Escuela (Adriana, 2-dic): se corrige aquí mismo tocando ✓ / ✕ */
+  button.pin { border:0; padding:0; font:inherit; font-size:13px; cursor:pointer; width:30px; height:30px; }
+  button.pin:hover { outline:2px solid #C9D8E8; }
+  button.pin:disabled { opacity:.5; cursor:wait; }
+  .grupo .corregir { display:inline-block; margin:0 0 12px; font-size:13.5px; font-weight:600; color:var(--azul-oscuro,#2F6FA8); text-decoration:none; }
+  .as-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#26374B; color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; z-index:50; }
   .falto .nombre { color:var(--texto-suave,#6E6656); }
   .as-vacio { text-align:center; color:var(--texto-suave,#6E6656); padding:40px 10px; }
   .as-vacio h2 { font-family:var(--ap-titulo); color:var(--navy,#26374B); margin:0 0 6px; }
@@ -93,6 +99,9 @@ APOLANA_ADMIN.listo(function (sb) {
   function isoDe(d){ var m=d.getMonth()+1, dd=d.getDate(); return d.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(dd<10?'0':'')+dd; }
   var fechaSel = isoDe(new Date());
   var GRUPOS = {};   // id -> nombre (para el filtro)
+  var HORARIO = {};  // id -> horario (para saber si tiene «pasar lista» de la escuela)
+  var RE_LISTA_ESC = /^(lunes y mi[eé]rcoles|martes y jueves) 17:30/i;   // = portal/escuela-lista
+  function toast(m){ var t = document.createElement('div'); t.className = 'as-toast'; t.textContent = m; document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 2200); }
 
   /* ?seccion=escuela (desde el mundo Escuela de atletismo): solo los grupos de esa
      sección, con sus días («Rojo 1a · L y X», que hay uno por turno), y las flechas
@@ -115,7 +124,7 @@ APOLANA_ADMIN.listo(function (sb) {
     $('as-ant').setAttribute('aria-label', 'Día anterior con lista'); $('as-sig').setAttribute('aria-label', 'Día siguiente con lista');
   }
   if(SECCION === 'escuela'){
-    document.querySelector('.sub').textContent = 'Escuela de atletismo: quién vino y quién faltó cada día. Las flechas saltan a los días con lista.';
+    document.querySelector('.sub').textContent = 'Escuela de atletismo: quién vino y quién faltó cada día. Las flechas saltan a los días con lista. Para corregir, toca el ✓ o la ✕ de un niño.';
     $('as-ant').setAttribute('aria-label', 'Día anterior con lista'); $('as-sig').setAttribute('aria-label', 'Día siguiente con lista');
   }
 
@@ -136,6 +145,7 @@ APOLANA_ADMIN.listo(function (sb) {
         var d = SECCION ? diasCortos(g.horario) : '';
         if(SECCION === 'cubo'){ d = ''; }   // «L y X 17:30» ya lleva sus días
         GRUPOS[g.id]=g.nombre+(d ? ' · '+d : '');
+        HORARIO[g.id]=g.horario||'';
         GIDS.push(g.id);
         var o=document.createElement('option'); o.value=g.id; o.textContent=GRUPOS[g.id]; sel.appendChild(o);
       });
@@ -263,11 +273,13 @@ APOLANA_ADMIN.listo(function (sb) {
       return;
     }
     // Agrupar por grupo
-    var porGrupo = {};
+    var porGrupo = {}, GID_DE = {};
     filas.forEach(function(f){
       var nom = GRUPOS[f.grupo_id] || (f.grupos && f.grupos.nombre) || '(sin grupo)';
       (porGrupo[nom] = porGrupo[nom] || []).push(f);
+      GID_DE[nom] = f.grupo_id;
     });
+    var editable = SECCION === 'escuela';
     var totalVino = filas.filter(function(f){ return f.presente; }).length;
     var html = '<p class="as-resumen"><b>'+esc(fechaLarga(fechaSel))+'</b> · vinieron '+totalVino+' de '+filas.length+' con lista pasada.</p>';
     Object.keys(porGrupo).sort().forEach(function(nom){
@@ -276,12 +288,14 @@ APOLANA_ADMIN.listo(function (sb) {
       var falto = lista.filter(function(f){ return !f.presente; });
       function fila(f){
         var n = NOMBRES[f.atleta_id] || '(atleta)';
-        return '<li class="'+(f.presente?'':'falto')+'">'+
-          '<span class="pin '+(f.presente?'si':'no')+'">'+(f.presente?'✓':'✕')+'</span>'+
-          '<span class="nombre">'+esc(n)+'</span></li>';
+        var pin = editable
+          ? '<button type="button" class="pin '+(f.presente?'si':'no')+'" data-cambiar="'+esc(f.atleta_id)+'" data-g="'+esc(f.grupo_id)+'" data-p="'+(f.presente?'1':'0')+'" title="'+(f.presente?'Vino. Tocar para marcar que faltó':'Faltó. Tocar para marcar que vino')+'" aria-label="'+esc(n)+': '+(f.presente?'vino':'faltó')+'. Cambiar">'+(f.presente?'✓':'✕')+'</button>'
+          : '<span class="pin '+(f.presente?'si':'no')+'">'+(f.presente?'✓':'✕')+'</span>';
+        return '<li class="'+(f.presente?'':'falto')+'">'+pin+'<span class="nombre">'+esc(n)+'</span></li>';
       }
       html += '<div class="grupo"><h2>'+esc(SECCION === 'cubo' ? nom.replace(/^El Cubo\s*·\s*/i,'') : nom.replace(/^El Cubo\s*·\s*/i,'El Cubo · '))+'</h2>'+
         '<p class="cuenta">Vinieron '+vino.length+' · faltaron '+falto.length+'</p>'+
+        (editable && RE_LISTA_ESC.test(HORARIO[GID_DE[nom]] || '') ? '<a class="corregir" href="../../portal/escuela-lista/?g='+encodeURIComponent(GID_DE[nom])+'&f='+encodeURIComponent(fechaSel)+'">✎ Abrir la lista completa (añadir a quien falta)</a>' : '')+
         '<ul class="lista">'+vino.map(fila).join('')+falto.map(fila).join('')+'</ul></div>';
     });
     caja.innerHTML = html;
@@ -292,6 +306,18 @@ APOLANA_ADMIN.listo(function (sb) {
   $('as-sig').addEventListener('click', function(){ saltar(1); });
   $('as-hoy').addEventListener('click', function(){ fechaSel = isoDe(new Date()); pintar(); });
   $('as-grupo').addEventListener('change', pintar);
+  // Escuela: corregir la lista aquí mismo (vino ↔ faltó).
+  $('as-lista').addEventListener('click', async function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-cambiar]');
+    if(!b) return;
+    var nuevo = b.getAttribute('data-p') !== '1';
+    b.disabled = true;
+    var r = await sb.from('asistencia').update({ presente: nuevo })
+      .eq('atleta_id', b.getAttribute('data-cambiar')).eq('grupo_id', b.getAttribute('data-g')).eq('fecha', fechaSel).select('atleta_id');
+    if(r.error || !r.data || !r.data.length){ b.disabled = false; toast('No se ha podido cambiar' + (r.error ? ': ' + r.error.message : ' (sin permiso)')); return; }
+    toast(nuevo ? 'Marcado: vino' : 'Marcado: faltó');
+    pintar(); pintarNunca();
+  });
 
   inicio();
 });
