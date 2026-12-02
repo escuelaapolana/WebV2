@@ -834,22 +834,37 @@
 
     $('lg-estado').setAttribute('aria-busy', 'true');
 
-    /* Edición y clasificación en paralelo: si una tarda, la otra no espera. */
-    var re, rc;
+    /* Edición y clasificación en paralelo: si una tarda, la otra no espera.
+       (mig 556) /liga/?anio=2026 enseña la clasificación final de una edición anterior. */
+    var ANIO = (function () { var a = parseInt(new URLSearchParams(location.search).get('anio'), 10); return a > 2000 && a < 2100 ? a : null; })();
+    var re, rc, reds;
     try {
       var pares = await Promise.all([
-        sb.from('liga_edicion_publica').select('*').maybeSingle().then(null, function (e) { return { error: e }; }),
-        sb.from('liga_clasificacion_publica').select('*').order('posicion').then(null, function (e) { return { error: e }; })
+        ANIO ? Promise.resolve({ data: null })
+             : sb.from('liga_edicion_publica').select('*').maybeSingle().then(null, function (e) { return { error: e }; }),
+        ANIO ? sb.rpc('liga_clasificacion_publica_de', { p_anio: ANIO }).then(null, function (e) { return { error: e }; })
+             : sb.from('liga_clasificacion_publica').select('*').order('posicion').then(null, function (e) { return { error: e }; }),
+        sb.rpc('liga_ediciones_publicas').then(null, function () { return { data: [] }; })
       ]);
-      re = pares[0]; rc = pares[1];
+      re = pares[0]; rc = pares[1]; reds = pares[2];
     } catch (e) { pintarFalloCifras(arranque); return; }
+    if (ANIO && rc && rc.data) rc.data.sort(function (a, b) { return a.posicion - b.posicion; });
+    var EDS = (reds && !reds.error && reds.data) || [];
 
     var edicion = (re && !re.error && re.data) ? re.data : null;
-    if (edicion) {
+    if (ANIO) edicion = EDS.filter(function (e) { return e.anio === ANIO; })[0] || null;
+    if (edicion && ANIO && !edicion.activa) {
+      $('lg-eyebrow').textContent = edicion.nombre + ' · clasificación final';
+      $('lg-periodo').innerHTML = 'Clasificación final de la edición que fue del ' + esc(fLarga(edicion.fecha_inicio)) + ' al ' +
+        esc(fLarga(edicion.fecha_fin)) + '. <a href="./">Ver la liga en curso →</a>';
+    } else if (edicion) {
       $('lg-eyebrow').textContent = edicion.nombre + ' · competición interna del club';
-      $('lg-periodo').textContent = 'Esta edición va del ' + fLarga(edicion.fecha_inicio) + ' al ' +
-        fLarga(edicion.fecha_fin) + '. El reglamento la cierra 7 días antes de la Gala Anual del club, ' +
-        'donde se entregan los premios.';
+      // Enlace a la clasificación final de las ediciones anteriores (mig 556).
+      var antes = EDS.filter(function (e) { return !e.activa; }).map(function (e) {
+        return '<a href="./?anio=' + e.anio + '">clasificación final ' + e.anio + '</a>'; });
+      $('lg-periodo').innerHTML = 'Esta edición va del ' + esc(fLarga(edicion.fecha_inicio)) + ' al ' +
+        esc(fLarga(edicion.fecha_fin)) + '. El reglamento la cierra 7 días antes de la Gala Anual del club, ' +
+        'donde se entregan los premios.' + (antes.length ? ' Ver la ' + antes.join(' · ') + ' →' : '');
     }
 
     if (rc && rc.error) {
@@ -865,7 +880,7 @@
     pintarCifras(edicion, FILAS);
     pintar();
 
-    sb.rpc('liga_pruebas_publicas_fn').then(function (r) {
+    (ANIO ? sb.rpc('liga_pruebas_publicas_de', { p_anio: ANIO }) : sb.rpc('liga_pruebas_publicas_fn')).then(function (r) {
       if (r.error) { console.warn('[Apolana] pruebas de la liga:', r.error.message || r.error); PRUEBAS = {}; }
       else {
         PRUEBAS = {};
