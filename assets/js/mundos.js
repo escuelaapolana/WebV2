@@ -217,6 +217,7 @@
       screens:[
         {key:'resumen', t:'Resumen', i:'grid', url:B+'portal/escuela-atletismo/'},
         {key:'calendario', t:'Calendario', i:'calendar', url:B+'portal/calendario-club/?world=escuela-atl'},
+        {g:'Niños y grupos', t:'Pasar lista',       i:'check',    url:B+'portal/escuela-lista/',          d:'Pasar tú la lista de cualquier grupo de las 17:30, hoy o un día anterior.'},
         {g:'Niños y grupos', t:'Grupos y listas',   i:'clipboard', url:B+'admin/escuela-grupos/',         d:'L/X y M/J: mover niños de grupo, bajas y entrenadores.'},
         {g:'Niños y grupos', t:'Asistencia',        i:'check',    url:B+'admin/asistencia/?seccion=escuela', d:'Quién vino y quién faltó cada día.'},
         {g:'Niños y grupos', t:'Niños y niñas',     i:'people',   url:B+'admin/atletas/?seccion=escuela', d:'Los peques inscritos.'},
