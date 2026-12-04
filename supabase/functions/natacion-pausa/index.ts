@@ -168,6 +168,48 @@ Deno.serve(async (req: Request) => {
     return responder({ ok: true, detalle }, 200, o);
   }
 
+  // ---------------- REBAJA DE UN SOLO MES (4-dic-2026) ----------------
+  // { accion: "rebaja_mes", cuota_id, importe_cent, motivo }
+  // El PRÓXIMO cobro sale por importe_cent (p. ej. festivos: Bárbara 45 → 18 €
+  // en diciembre) y los siguientes vuelven solos a su importe: en Stripe se
+  // añade a la suscripción un apunte negativo (invoice item) que entra solo en
+  // la próxima factura. La cuota no cambia.
+  if (accion === "rebaja_mes") {
+    const cuotaId = String(b.cuota_id ?? "").trim();
+    const cent = Math.round(Number(b.importe_cent));
+    const motivo = String(b.motivo ?? "").trim().slice(0, 200);
+    if (!cuotaId || !(cent >= 0) || !motivo) return responder({ error: "datos", mensaje: "Falta la cuota, el importe del mes o el motivo." }, 400, o);
+    const rQ = await rest(`cuotas_entreno?select=id,importe_cent,stripe_subscription_id,suscripcion_estado,nota,origen,proximo_cobro&id=eq.${encodeURIComponent(cuotaId)}&limit=1`);
+    const q = rQ.datos?.[0];
+    if (!q || q.origen !== "natacion") return responder({ error: "datos", mensaje: "No encuentro esa cuota de natación." }, 404, o);
+    if (!q.stripe_subscription_id || q.suscripcion_estado === "cancelada") return responder({ error: "datos", mensaje: "Esta cuota no se cobra sola por Stripe: no hay próximo cobro que rebajar." }, 409, o);
+    const g = await stripe("GET", `subscriptions/${encodeURIComponent(q.stripe_subscription_id)}`);
+    const s = g.datos, it = s?.items?.data?.[0];
+    if (!g.ok || !s || !it) return responder({ error: "stripe", mensaje: "No he podido leer su domiciliación en Stripe." }, 502, o);
+    if (["canceled", "incomplete_expired"].includes(String(s.status))) return responder({ error: "stripe", mensaje: "Su suscripción de Stripe no está viva." }, 409, o);
+    const precio = Number(it.price?.unit_amount ?? 0) * Number(it.quantity ?? 1);
+    if (!(cent < precio)) return responder({ error: "datos", mensaje: `El cobro normal es de ${(precio / 100).toFixed(2).replace(".", ",")} €: la rebaja tiene que dejarlo por debajo.` }, 400, o);
+    const prox = proximoDe(s), fProx = prox ? ymdMadrid(prox) : "";
+    const rI = await stripe("POST", "invoiceitems", {
+      customer: String(s.customer),
+      subscription: String(s.id),
+      currency: String(it.price?.currency ?? "eur"),
+      amount: String(cent - precio),
+      description: `Rebaja de este mes: ${motivo}`.slice(0, 250),
+      "metadata[cuota_id]": String(q.id),
+    });
+    if (!rI.ok) return responder({ error: "stripe", mensaje: "Stripe no ha aceptado la rebaja: " + String(rI.datos?.error?.message ?? rI.estado) }, 502, o);
+    const eur = (c: number) => (c / 100).toFixed(2).replace(".", ",") + " €";
+    const nota = `${q.nota ? q.nota + " · " : ""}${sello}: el cobro del ${fProx.split("-").reverse().join("/")} sale por ${eur(cent)} en vez de ${eur(precio)} (${quien}: ${motivo}); los siguientes, normales.`;
+    await rest(`cuotas_entreno?id=eq.${encodeURIComponent(cuotaId)}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ nota: nota.slice(0, 1000) }) });
+    // Comprobación: lo que Stripe cobrará en la próxima factura de esa suscripción.
+    const pv = await stripe("POST", "invoices/create_preview", { subscription: String(s.id) });
+    const previsto = pv.ok ? Number(pv.datos?.total ?? pv.datos?.amount_due) : null;
+    console.log("[natacion-pausa] rebaja_mes", quien, cuotaId, precio, cent, rI.datos?.id, "previsto", previsto);
+    return responder({ ok: true, invoiceitem: rI.datos?.id, proximo_cobro: fProx, cobro_normal_cent: precio, este_mes_cent: cent, stripe_previsto_cent: previsto,
+      detalle: `El cobro del ${fProx.split("-").reverse().join("/")} saldrá por ${eur(cent)} (en vez de ${eur(precio)}); después, ${eur(precio)} como siempre.` }, 200, o);
+  }
+
   // ---------------- REANUDAR ----------------
   if (accion === "reanudar") {
     const rS = await rest(`natacion_situaciones?select=*&id=eq.${encodeURIComponent(String(b.situacion_id ?? ""))}&limit=1`);
