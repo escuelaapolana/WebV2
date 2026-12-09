@@ -128,7 +128,8 @@
         {g:'Training Camps', t:'Training Camps', i:'globe',    url:B+'admin/training-camps/', d:'Concentraciones de equipos extranjeros: solicitudes, presupuestos, pagos y calendario.'},
         {g:'Accesos y datos', t:'Acceso a los mundos', i:'shuffle', url:B+'admin/mundos/',    d:'Quién entra a cada mundo (Natación, Cubo…).'},
         {g:'Accesos y datos', t:'Quién entra al panel', i:'key', url:B+'admin/usuarios/',  d:'Cuentas, roles y permisos.', hub:false},
-        {g:'Accesos y datos', t:'Datos del club',  i:'clipboard', url:B+'admin/documentos/',  d:'Documentos y datos legales.'}
+        {g:'Accesos y datos', t:'Datos del club',  i:'clipboard', url:B+'admin/documentos/',  d:'Documentos y datos legales.'},
+        {g:'Accesos y datos', t:'Diario de cambios', i:'clock', url:B+'admin/diario/', d:'Todo lo que se va haciendo y cambiando: la web, los datos, las decisiones.'}
       ] },
     { key:'natacion', nombre:'Natación', corto:'Natación', i:'swim', dot:'#2F6FA8', home:B+'portal/natacion/',
       frase:'Adultos y máster. Franjas, calles, cupos y quién falta.',
@@ -754,7 +755,7 @@
     cubo:'cubo', 'cubo-altas':'cubo', 'cubo-prueba':'cubo', asistencia:'cubo',
     natacion:'natacion',
     tests:'pista', pruebas:'pista', competiciones:'pista', confirmaciones:'pista', liga:'pista', records:'pista', palmares:'pista', retos:'pista', 'cuotas-entreno':'pista', bonos:'pista',
-    repartir:'escuela-atl', historico:'escuela-atl', 'escuela-grupos':'escuela-atl', altas:'general',
+    repartir:'escuela-atl', historico:'escuela-atl', 'escuela-grupos':'escuela-atl', altas:'general', diario:'general',
     eventos:'comunicacion', enlaces:'general', redes:'comunicacion', plantillas:'comunicacion', noticias:'comunicacion', 'avisos-push':'comunicacion'
   };
   // Mundo «pegajoso»: una vez dentro de un mundo, moverte por sus páginas NO

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diario de cambios · Panel Apolana</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="../../assets/img/favicon-escudo.png">
+<link rel="apple-touch-icon" href="../../assets/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://icaxokjsvhlreuwpyxeb.supabase.co" crossorigin>
+<link rel="stylesheet" href="../../assets/css/apolana.css?v=eaa9a238">
+<link rel="stylesheet" href="../../assets/css/piel-neutra.css?v=1f31f2b9">
+<script>window.APOLANA_BASE="../../";</script>
+<script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
+<script src="../../assets/js/db.js?v=421f991c" defer></script>
+<script src="../../assets/js/admin-auth.js?v=c1b4a9b9"></script>
+<script src="../../assets/js/admin-tabbar.js?v=549bb868" defer></script>
+<style>
+  /* ============================================================
+     DIARIO DE CAMBIOS (9-dic-2026, encargo de Andrés)
+     ------------------------------------------------------------
+     Todo lo que se va haciendo y cambiando, en un solo sitio:
+       · cada cambio que sube a la web (lo trae solo
+         herramientas/diario.py desde git, también los de Adriana);
+       · lo que no deja rastro en git (datos por psql, correos,
+         decisiones, cobros…), que apunta quien lo hace — el Claude
+         de Andrés, el de Adriana o una persona desde aquí.
+     Lee y escribe la tabla diario_cambios (mig 563, solo admin).
+     Prefijo dc-.
+     ============================================================ */
+  body { background: var(--crema); }
+  .admin-wrap { width: 100%; max-width: none; margin: 0; padding: 0; }
+  .dc-wrap { max-width: 1000px; margin: 0 auto; padding: clamp(16px,3vw,26px) clamp(14px,4vw,26px) 110px; color: var(--navy,#26374B); }
+  .dc-wrap *, .dc-capa * { box-sizing: border-box; }
+  .dc-wrap [hidden], .dc-capa[hidden] { display: none !important; }
+
+  .dc-cab { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; }
+  .dc-cab > div:first-child { flex: 1 1 340px; min-width: 0; }
+  .dc-cab h1 { font-family: var(--fuente-titulo,'Bricolage Grotesque',sans-serif); font-weight: 700; text-transform: uppercase;
+    letter-spacing: -0.01em; font-size: clamp(24px,5vw,34px); margin: 2px 0 4px; line-height: 1; }
+  .dc-cab p { color: var(--texto-suave,#6E6656); font-size: 15px; margin: 6px 0 0; line-height: 1.45; max-width: 64ch; }
+  .dc-b { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 0 18px; border-radius: 999px;
+    border: 1px solid var(--linea-marcada,#E4DCCB); background: #fff; color: var(--navy,#26374B); font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+  .dc-b:hover { background: var(--crema,#FBF9F4); }
+  .dc-b--pri { background: var(--navy,#26374B); border-color: var(--navy,#26374B); color: #fff; }
+  .dc-b--pri:hover { background: #1c2b3c; }
+
+  .dc-filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; align-items: center; }
+  .dc-buscar { flex: 1 1 260px; min-width: 0; min-height: 46px; border: 1px solid var(--linea-marcada,#E4DCCB); border-radius: 999px;
+    padding: 0 18px; font: inherit; font-size: 15px; background: #fff; color: inherit; }
+  .dc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 14px; }
+  .dc-chip { min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--linea-marcada,#E4DCCB); background: #fff;
+    font: inherit; font-size: 13.5px; font-weight: 700; color: var(--texto-suave,#6E6656); cursor: pointer; }
+  .dc-chip[aria-pressed="true"] { background: var(--navy,#26374B); border-color: var(--navy,#26374B); color: #fff; }
+
+  .dc-dia { margin: 22px 0 8px; font-family: var(--fuente-dato,'IBM Plex Mono',monospace); font-size: 12.5px; font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase; color: var(--texto-suave,#6E6656); }
+  .dc-lista { background: #fff; border: 1px solid var(--linea-marcada,#E4DCCB); border-radius: 16px; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(30,45,65,.05), 0 12px 24px -20px rgba(30,45,65,.35); }
+  .dc-fila { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 4px 12px; padding: 12px 16px; border-top: 1px solid #EFE9DD; cursor: pointer; }
+  .dc-fila:first-child { border-top: 0; }
+  .dc-fila:hover { background: #FBF9F4; }
+  .dc-hora { font-family: var(--fuente-dato,'IBM Plex Mono',monospace); font-size: 13px; color: var(--texto-suave,#6E6656); padding-top: 2px; }
+  .dc-tit { font-size: 15px; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+  .dc-tit .area { font-weight: 700; }
+  .dc-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dc-pill { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 9px; background: #EEF2F6; color: #34506B; }
+  .dc-pill.claude-andres { background: #E7F0F8; color: #22496d; }
+  .dc-pill.claude-adriana { background: #F6EAF3; color: #7A2E66; }
+  .dc-pill.persona { background: #EAF4E6; color: #2F6427; }
+  .dc-pill.t-operativo, .dc-pill.t-dato { background: #FBF1DE; color: #8A5307; }
+  .dc-pill.t-decision { background: #EDE7FA; color: #4B3592; }
+  .dc-pill.t-pendiente { background: #FCE8E6; color: #9B2C20; }
+  .dc-pill.t-arreglo { background: #E6F4EC; color: #1F6B45; }
+  .dc-ref { font-family: var(--fuente-dato,'IBM Plex Mono',monospace); font-size: 12px; color: var(--texto-suave,#6E6656); }
+  .dc-det { grid-column: 2; white-space: pre-wrap; font-size: 14px; line-height: 1.5; color: #3b4652; background: #FBF9F4;
+    border-radius: 10px; padding: 10px 12px; margin-top: 6px; overflow-wrap: anywhere; }
+  .dc-vacio, .dc-estado { color: var(--texto-suave,#6E6656); font-size: 15px; padding: 18px 2px; }
+  .dc-mas { display: flex; justify-content: center; margin: 18px 0; }
+
+  /* Ventana «Apuntar algo» */
+  .dc-capa { position: fixed; inset: 0; background: rgba(20,30,45,.45); display: grid; place-items: center; z-index: 60;
+    padding: max(16px, env(safe-area-inset-top,0px)) 16px max(16px, env(safe-area-inset-bottom,0px)); }
+  .dc-vent { background: #fff; border-radius: 18px; width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 22px; }
+  .dc-vent h2 { margin: 0 0 12px; font-size: 20px; }
+  .dc-vent label { display: block; font-size: 13px; font-weight: 700; color: var(--texto-suave,#6E6656); margin: 12px 0 5px; }
+  .dc-vent input, .dc-vent textarea, .dc-vent select { width: 100%; font: inherit; font-size: 15px; border: 1px solid var(--linea-marcada,#E4DCCB);
+    border-radius: 12px; padding: 11px 12px; color: inherit; background: #fff; }
+  .dc-vent textarea { min-height: 120px; resize: vertical; }
+  .dc-vent .acc { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .dc-err { color: #9B2C20; font-size: 14px; margin-top: 10px; }
+</style>
+</head>
+<body class="adm-piel">
+
+<div id="admin-contenido">
+  <div class="admin-wrap">
+    <div class="dc-wrap">
+
+      <div class="dc-cab">
+        <div>
+          <h1>Diario de cambios</h1>
+          <p>Todo lo que se va haciendo: cada cambio que sube a la web (también los de Adriana) y lo que no se ve en la web —datos corregidos, correos, decisiones, cobros—. Toca una línea para ver el detalle.</p>
+          <p id="dc-ctx" style="font-size:14px">Abriendo el diario…</p>
+        </div>
+        <div><button type="button" class="dc-b dc-b--pri" id="dc-nueva">Apuntar algo</button></div>
+      </div>
+
+      <div class="dc-filtros">
+        <input type="search" class="dc-buscar" id="dc-buscar" placeholder="Buscar (p. ej. natación, cuota, Mario…)" aria-label="Buscar en el diario">
+      </div>
+      <div class="dc-chips" id="dc-quien" role="group" aria-label="Quién">
+        <button type="button" class="dc-chip" data-q="" aria-pressed="true">Todo</button>
+        <button type="button" class="dc-chip" data-q="Claude · Andrés" aria-pressed="false">Claude de Andrés</button>
+        <button type="button" class="dc-chip" data-q="Claude · Adriana" aria-pressed="false">Claude de Adriana</button>
+        <button type="button" class="dc-chip" data-q="persona" aria-pressed="false">Personas</button>
+        <button type="button" class="dc-chip" data-q="manual" aria-pressed="false">Solo lo que no está en la web</button>
+      </div>
+
+      <div id="dc-cont"><p class="dc-estado">Cargando…</p></div>
+      <div class="dc-mas"><button type="button" class="dc-b" id="dc-mas" hidden>Ver más antiguos</button></div>
+
+    </div>
+  </div>
+</div>
+
+<div class="dc-capa" id="dc-capa" hidden>
+  <form class="dc-vent" id="dc-form" role="dialog" aria-modal="true" aria-labelledby="dc-vt">
+    <h2 id="dc-vt">Apuntar en el diario</h2>
+    <label for="dc-f-area">Área</label>
+    <input id="dc-f-area" placeholder="Natación, Escuela, Dinero…" maxlength="60">
+    <label for="dc-f-tit">Qué se ha hecho</label>
+    <input id="dc-f-tit" required maxlength="180" placeholder="Una línea">
+    <label for="dc-f-tipo">Tipo</label>
+    <select id="dc-f-tipo">
+      <option value="operativo">Operativo (correo, gestión…)</option>
+      <option value="dato">Dato cambiado</option>
+      <option value="decision">Decisión</option>
+      <option value="pendiente">Pendiente</option>
+      <option value="arreglo">Arreglo</option>
+      <option value="cambio">Cambio</option>
+    </select>
+    <label for="dc-f-det">Detalle (opcional)</label>
+    <textarea id="dc-f-det" placeholder="Sin claves, IBAN ni DNI."></textarea>
+    <p class="dc-err" id="dc-f-err" hidden></p>
+    <div class="acc">
+      <button type="button" class="dc-b" id="dc-f-cancelar">Cancelar</button>
+      <button type="submit" class="dc-b dc-b--pri" id="dc-f-ok">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<script>
+APOLANA_ADMIN.listo(function (sb) {
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  var POR_PAGINA = 200;
+  var filas = [], hayMas = false, quien = '', buscar = '', miNombre = 'Administración';
+
+  sb.auth.getUser().then(function (u) {
+    var email = u && u.data && u.data.user && u.data.user.email;
+    if (!email) return;
+    sb.from('perfiles').select('nombre').eq('email', email).maybeSingle().then(function (pr) {
+      var n = pr && pr.data && pr.data.nombre ? String(pr.data.nombre).trim().split(' ')[0] : '';
+      if (n) miNombre = n;
+    });
+  });
+
+  var DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+  var MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  function fechaMadrid(iso) {
+    var d = new Date(iso);
+    var p = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+      .formatToParts(d).reduce(function (o, x) { o[x.type] = x.value; return o; }, {});
+    return { dia: p.year + '-' + p.month + '-' + p.day, hora: p.hour + ':' + p.minute };
+  }
+  function nombreDia(clave) {
+    var p = clave.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12));
+    var hoy = fechaMadrid(new Date().toISOString()).dia;
+    var ayer = fechaMadrid(new Date(Date.now() - 864e5).toISOString()).dia;
+    var t = DIAS[d.getUTCDay()] + ' ' + (+p[2]) + ' ' + MESES[+p[1] - 1] + ' ' + p[0];
+    return clave === hoy ? 'Hoy · ' + t : clave === ayer ? 'Ayer · ' + t : t;
+  }
+  function clasePill(q) {
+    if (q === 'Claude · Andrés') return 'claude-andres';
+    if (q === 'Claude · Adriana') return 'claude-adriana';
+    return q.indexOf('Claude') === 0 ? '' : 'persona';
+  }
+  var NOM_TIPO = { cambio: 'cambio', arreglo: 'arreglo', dato: 'dato', decision: 'decisión', operativo: 'operativo', pendiente: 'pendiente' };
+
+  function consulta(desde) {
+    var q = sb.from('diario_cambios').select('id,cuando,quien,area,titulo,detalle,tipo,origen,ref')
+      .order('cuando', { ascending: false }).order('id', { ascending: false }).range(desde, desde + POR_PAGINA - 1);
+    if (quien === 'manual') q = q.eq('origen', 'manual');
+    else if (quien === 'persona') q = q.not('quien', 'like', 'Claude%');
+    else if (quien) q = q.eq('quien', quien);
+    if (buscar) {
+      var b = buscar.replace(/[%,()]/g, ' ').trim();
+      if (b) q = q.or('titulo.ilike.%' + b + '%,area.ilike.%' + b + '%,detalle.ilike.%' + b + '%');
+    }
+    return q;
+  }
+
+  async function cargar(mas) {
+    if (!mas) { filas = []; $('dc-cont').innerHTML = '<p class="dc-estado">Cargando…</p>'; }
+    var r = await consulta(filas.length);
+    if (r.error) {
+      $('dc-cont').innerHTML = '<p class="dc-estado">No se ha podido abrir el diario. Recarga en un momento.</p>';
+      $('dc-ctx').textContent = '';
+      return;
+    }
+    filas = filas.concat(r.data || []);
+    hayMas = (r.data || []).length === POR_PAGINA;
+    pintar();
+  }
+
+  function pintar() {
+    $('dc-mas').hidden = !hayMas;
+    $('dc-ctx').textContent = filas.length ? (filas.length + (hayMas ? '+' : '') + ' anotaciones' + (quien || buscar ? ' con este filtro' : '')) : '';
+    if (!filas.length) { $('dc-cont').innerHTML = '<p class="dc-vacio">No hay nada con este filtro.</p>'; return; }
+    var html = '', diaAct = null;
+    filas.forEach(function (f) {
+      var fm = fechaMadrid(f.cuando);
+      if (fm.dia !== diaAct) {
+        if (diaAct) html += '</div>';
+        diaAct = fm.dia;
+        html += '<div class="dc-dia">' + esc(nombreDia(fm.dia)) + '</div><div class="dc-lista">';
+      }
+      var ref = f.origen === 'git' && f.ref ? '<span class="dc-ref">' + esc(f.ref.slice(0, 8)) + '</span>' : '';
+      html += '<div class="dc-fila" data-id="' + f.id + '" tabindex="0" role="button" aria-expanded="false">' +
+        '<span class="dc-hora">' + esc(f.origen === 'manual' && f.ref === 'DIARIO.md' ? '' : fm.hora) + '</span>' +
+        '<span class="dc-tit">' + (f.area ? '<span class="area">' + esc(f.area) + '</span> · ' : '') + esc(f.titulo) + '</span>' +
+        '<span class="dc-meta"><span class="dc-pill ' + clasePill(f.quien) + '">' + esc(f.quien) + '</span>' +
+        (f.tipo !== 'cambio' ? '<span class="dc-pill t-' + esc(f.tipo) + '">' + esc(NOM_TIPO[f.tipo] || f.tipo) + '</span>' : '') +
+        (f.origen === 'manual' ? '<span class="dc-pill">no está en la web</span>' : '') + ref + '</span>' +
+        '</div>';
+    });
+    html += '</div>';
+    $('dc-cont').innerHTML = html;
+  }
+
+  function abrirFila(el) {
+    var f = filas.find(function (x) { return String(x.id) === el.dataset.id; });
+    if (!f) return;
+    var det = el.querySelector('.dc-det');
+    if (det) { det.remove(); el.setAttribute('aria-expanded', 'false'); return; }
+    var d = document.createElement('div');
+    d.className = 'dc-det';
+    d.textContent = f.detalle || 'Sin más detalle.';
+    el.appendChild(d);
+    el.setAttribute('aria-expanded', 'true');
+  }
+  $('dc-cont').addEventListener('click', function (e) {
+    if (e.target.closest('.dc-det')) return;
+    var el = e.target.closest('.dc-fila'); if (el) abrirFila(el);
+  });
+  $('dc-cont').addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('dc-fila')) { e.preventDefault(); abrirFila(e.target); }
+  });
+
+  $('dc-quien').addEventListener('click', function (e) {
+    var b = e.target.closest('.dc-chip'); if (!b) return;
+    quien = b.dataset.q;
+    this.querySelectorAll('.dc-chip').forEach(function (c) { c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
+    cargar(false);
+  });
+  var tBus = null;
+  $('dc-buscar').addEventListener('input', function () {
+    clearTimeout(tBus);
+    var v = this.value;
+    tBus = setTimeout(function () { buscar = v.trim(); cargar(false); }, 300);
+  });
+  $('dc-mas').addEventListener('click', function () { cargar(true); });
+
+  /* Apuntar algo a mano */
+  function cerrarVentana() { $('dc-capa').hidden = true; }
+  $('dc-nueva').addEventListener('click', function () {
+    $('dc-form').reset(); $('dc-f-err').hidden = true; $('dc-capa').hidden = false; $('dc-f-area').focus();
+  });
+  $('dc-f-cancelar').addEventListener('click', cerrarVentana);
+  $('dc-capa').addEventListener('click', function (e) { if (e.target === this) cerrarVentana(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('dc-capa').hidden) cerrarVentana(); });
+  $('dc-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var tit = $('dc-f-tit').value.trim();
+    if (!tit) return;
+    $('dc-f-ok').disabled = true;
+    var r = await sb.from('diario_cambios').insert({
+      quien: miNombre, area: $('dc-f-area').value.trim() || null, titulo: tit,
+      detalle: $('dc-f-det').value.trim() || null, tipo: $('dc-f-tipo').value
+    }).select('id');
+    $('dc-f-ok').disabled = false;
+    if (r.error || !r.data || !r.data.length) {
+      $('dc-f-err').textContent = 'No se ha podido guardar. Vuelve a intentarlo.';
+      $('dc-f-err').hidden = false;
+      return;
+    }
+    cerrarVentana();
+    cargar(false);
+  });
+
+  cargar(false);
+});
+</script>
+
+</body>
+</html>
