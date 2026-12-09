@@ -115,6 +115,7 @@
         <button type="button" class="dc-chip" data-q="Claude · Adriana" aria-pressed="false">Claude de Adriana</button>
         <button type="button" class="dc-chip" data-q="persona" aria-pressed="false">Personas</button>
         <button type="button" class="dc-chip" data-q="manual" aria-pressed="false">Solo lo que no está en la web</button>
+        <button type="button" class="dc-chip" data-q="datos" aria-pressed="false">Cambios en datos</button>
       </div>
 
       <div id="dc-cont"><p class="dc-estado">Cargando…</p></div>
@@ -189,7 +190,39 @@ APOLANA_ADMIN.listo(function (sb) {
   }
   var NOM_TIPO = { cambio: 'cambio', arreglo: 'arreglo', dato: 'dato', decision: 'decisión', operativo: 'operativo', pendiente: 'pendiente' };
 
+  /* «Cambios en datos»: lo que apunta solo la base (mig 565) cada vez que alguien
+     toca una ficha, un papel, un grupo, una cuota o un pago. Se pinta igual que el
+     resto: tabla como área, a quién afecta como título y los campos en el detalle. */
+  var NOM_TABLA = { atletas: 'Ficha', perfiles: 'Cuenta y papeles', atleta_grupos: 'Grupo de un atleta',
+    grupos: 'Grupo', cuotas_entreno: 'Cuota de entreno', pagos: 'Pago' };
+  var NOM_ACCION = { crear: 'Alta', cambiar: 'Cambio', borrar: 'Baja' };
+  function valorCorto(v) {
+    if (v === null || v === undefined) return '—';
+    var t = typeof v === 'string' ? v : JSON.stringify(v);
+    return t.length > 90 ? t.slice(0, 90) + '…' : t;
+  }
+  function comoDiario(r) {
+    var campos = Object.keys(Object.assign({}, r.antes || {}, r.despues || {}));
+    var det = campos.map(function (k) {
+      if (r.accion === 'cambiar') return k + ': ' + valorCorto((r.antes || {})[k]) + ' → ' + valorCorto((r.despues || {})[k]);
+      return k + ': ' + valorCorto((r.despues || r.antes || {})[k]);
+    }).join('\n');
+    var resumen = r.accion === 'cambiar' && campos.length ? ' (' + campos.slice(0, 4).join(', ') + (campos.length > 4 ? '…' : '') + ')' : '';
+    return { id: 'r' + r.id, cuando: r.cuando, quien: r.quien, area: NOM_TABLA[r.tabla] || r.tabla,
+      titulo: (NOM_ACCION[r.accion] || r.accion) + ' · ' + (r.nombre || 'sin nombre') + resumen,
+      detalle: det, tipo: 'dato', origen: 'registro', ref: null };
+  }
+
   function consulta(desde) {
+    if (quien === 'datos') {
+      var qr = sb.from('registro_cambios').select('id,cuando,tabla,accion,quien,nombre,antes,despues')
+        .order('cuando', { ascending: false }).order('id', { ascending: false }).range(desde, desde + POR_PAGINA - 1);
+      if (buscar) {
+        var br = buscar.replace(/[%,()]/g, ' ').trim();
+        if (br) qr = qr.or('nombre.ilike.%' + br + '%,quien.ilike.%' + br + '%,tabla.ilike.%' + br + '%');
+      }
+      return qr;
+    }
     var q = sb.from('diario_cambios').select('id,cuando,quien,area,titulo,detalle,tipo,origen,ref')
       .order('cuando', { ascending: false }).order('id', { ascending: false }).range(desde, desde + POR_PAGINA - 1);
     if (quien === 'manual') q = q.eq('origen', 'manual');
@@ -210,7 +243,7 @@ APOLANA_ADMIN.listo(function (sb) {
       $('dc-ctx').textContent = '';
       return;
     }
-    filas = filas.concat(r.data || []);
+    filas = filas.concat((r.data || []).map(function (x) { return quien === 'datos' ? comoDiario(x) : x; }));
     hayMas = (r.data || []).length === POR_PAGINA;
     pintar();
   }
@@ -232,8 +265,9 @@ APOLANA_ADMIN.listo(function (sb) {
         '<span class="dc-hora">' + esc(f.origen === 'manual' && f.ref === 'DIARIO.md' ? '' : fm.hora) + '</span>' +
         '<span class="dc-tit">' + (f.area ? '<span class="area">' + esc(f.area) + '</span> · ' : '') + esc(f.titulo) + '</span>' +
         '<span class="dc-meta"><span class="dc-pill ' + clasePill(f.quien) + '">' + esc(f.quien) + '</span>' +
-        (f.tipo !== 'cambio' ? '<span class="dc-pill t-' + esc(f.tipo) + '">' + esc(NOM_TIPO[f.tipo] || f.tipo) + '</span>' : '') +
-        (f.origen === 'manual' ? '<span class="dc-pill">no está en la web</span>' : '') + ref + '</span>' +
+        (f.tipo !== 'cambio' && f.origen !== 'registro' ? '<span class="dc-pill t-' + esc(f.tipo) + '">' + esc(NOM_TIPO[f.tipo] || f.tipo) + '</span>' : '') +
+        (f.origen === 'manual' ? '<span class="dc-pill">no está en la web</span>' : '') +
+        (f.origen === 'registro' ? '<span class="dc-pill">automático</span>' : '') + ref + '</span>' +
         '</div>';
     });
     html += '</div>';
