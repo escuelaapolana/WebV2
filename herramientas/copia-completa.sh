@@ -1,0 +1,85 @@
+#!/bin/bash
+# ============================================================
+# copia-completa.sh · copia de seguridad COMPLETA de Apolana
+# ------------------------------------------------------------
+# A diferencia de backup.sh (solo el esquema public), esta copia lleva:
+#   1. base de datos: esquema public completo (datos, funciones, RLS)
+#   2. cuentas de acceso: datos del esquema auth (usuarios, identidades)
+#   3. índice de ficheros: datos de storage (buckets y objetos)
+#   4. con --ficheros: los FICHEROS de Storage (DNIs, documentos, fotos…)
+# Todo va en un .tar.gz CIFRADO (gpg AES256) en ~/Proyectos/Apolana-backups/.
+# La clave de cifrado está en .secrets/copia_clave (se crea sola la primera
+# vez): guárdala también en el gestor de contraseñas, sin ella no se abre.
+#
+#   bash herramientas/copia-completa.sh              # base + cuentas (diaria)
+#   bash herramientas/copia-completa.sh --ficheros   # además, Storage (semanal)
+#
+# Para abrir una copia:
+#   gpg --batch --passphrase-file .secrets/copia_clave -d FICHERO.gpg | tar xz
+# Guarda las 14 últimas diarias y las 6 últimas con ficheros.
+# ============================================================
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SECRET="$(cat "$DIR/.secrets/db_password")"
+PW="${SECRET#postgresql://postgres.icaxokjsvhlreuwpyxeb:}"
+PW="${PW%%@aws-1-eu-central-1.pooler.supabase.com*}"
+CLAVE="$DIR/.secrets/copia_clave"
+if [ ! -s "$CLAVE" ]; then
+  umask 077; openssl rand -base64 33 > "$CLAVE"
+  echo "🔑 Creada la clave de cifrado en .secrets/copia_clave (guárdala en el gestor de contraseñas)."
+fi
+
+PGDUMP="/opt/homebrew/opt/libpq/bin/pg_dump"
+CON=(-h aws-1-eu-central-1.pooler.supabase.com -p 5432 -U postgres.icaxokjsvhlreuwpyxeb -d postgres)
+DEST="$HOME/Proyectos/Apolana-backups"
+mkdir -p "$DEST"
+STAMP="$(date +%Y%m%d_%H%M)"
+TIPO="base"; [ "${1:-}" = "--ficheros" ] && TIPO="completa"
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/apolana_$STAMP"; W="$TMP/apolana_$STAMP"
+
+echo "1/3 Base de datos (public)…"
+PGPASSWORD="$PW" "$PGDUMP" "${CON[@]}" -n public --no-owner > "$W/public.sql"
+echo "2/3 Cuentas de acceso (auth) e índice de ficheros (storage)…"
+PGPASSWORD="$PW" "$PGDUMP" "${CON[@]}" -n auth --data-only --no-owner > "$W/auth_datos.sql"
+PGPASSWORD="$PW" "$PGDUMP" "${CON[@]}" -n storage --data-only --no-owner \
+  -t storage.buckets -t storage.objects > "$W/storage_indice.sql"
+
+if [ "$TIPO" = "completa" ]; then
+  echo "3/3 Ficheros de Storage…"
+  mkdir -p "$W/storage"
+  for b in $(supabase storage ls ss:/// --experimental --project-ref icaxokjsvhlreuwpyxeb 2>/dev/null \
+             | python3 -c "import sys,json;[print(p.rstrip('/')) for p in json.load(sys.stdin)['paths']]"); do
+    mkdir -p "$W/storage/$b"
+    supabase storage cp -r "ss:///$b" "$W/storage/$b" --experimental \
+      --project-ref icaxokjsvhlreuwpyxeb >/dev/null 2>&1 || echo "   ⚠️  no se pudo copiar el bucket $b"
+  done
+else
+  echo "3/3 (ficheros de Storage: solo con --ficheros)"
+fi
+
+cat > "$W/LEEME.txt" <<TXT
+Copia de seguridad de Apolana · $STAMP · tipo: $TIPO
+- public.sql: esquema public completo (psql -f public.sql en una base vacía)
+- auth_datos.sql: datos de auth (cuentas). Restaurar con cuidado en un proyecto nuevo.
+- storage_indice.sql: filas de storage.buckets / storage.objects
+- storage/: los ficheros de cada bucket (solo en las copias «completa»)
+TXT
+
+OUT="$DEST/apolana_${TIPO}_${STAMP}.tar.gz.gpg"
+tar -C "$TMP" -czf - "apolana_$STAMP" \
+  | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-file "$CLAVE" -o "$OUT"
+
+# Comprobación: la copia se descifra y contiene la base.
+LISTA="$(gpg --batch --passphrase-file "$CLAVE" -d "$OUT" 2>/dev/null | tar -tzf - || true)"
+case "$LISTA" in
+  *public.sql*) ;;
+  *) echo "❌ La copia no se puede abrir: algo ha fallado"; exit 1 ;;
+esac
+
+# Rotación
+ls -1t "$DEST"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
+ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
+
+echo "✅ $OUT ($(ls -lh "$OUT" | awk '{print $5}'))"
