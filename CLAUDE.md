@@ -35,6 +35,7 @@ Web pública + portal/app del **Club Atletismo Apolana** (Alicante). Sitio
 - Truco de caché para ver cambios en el navegador: `?n=` en la URL.
 - Los **documentos legales** (`legal/*`) son **borradores pendientes de asesoría** — no darlos por validados.
 - Commits: mensajes en español, estilo «Área · qué se hizo». Push solo cuando Andrés lo pida (o cuando algo tiene que estar live para que funcione, avisándole).
+- **Diario de cambios del panel (`admin/diario/`, tabla `diario_cambios`, mig 563):** lo ve Andrés y lo consultan los Claude cuando no se acuerdan de algo. Los commits entran solos (`herramientas/diario.py`, desde origin/main). Lo que NO pasa por git (datos cambiados por psql, correos enviados, cobros, decisiones) apúntalo al terminar cada cosa: `python3 herramientas/diario.py --nota "Área" "Qué se hizo" "detalle" --tipo dato|operativo|decision|pendiente --quien "Claude · Andrés"` (o `"Claude · Adriana"`; si no hay psql, desde el panel con «Apuntar algo»). Sin claves, IBAN ni DNI.
 - **Diario de trabajo:** al cerrar cada tanda, anota en `DIARIO.md` (raíz, privado vía `.gitignore`) qué se hizo / qué quedó pendiente (y de quién) / decisiones. Es la bitácora cronológica, también de lo **operativo** que el `git log` no ve (correos, psql, cobros, decisiones). Al empezar sesión, ojea las últimas entradas. Lo último, arriba.
 
 ## Idioma
