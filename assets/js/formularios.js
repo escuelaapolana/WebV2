@@ -442,10 +442,31 @@
 
   var DIAS_QUE_DURA = 30;
 
+  /* Lo más delicado NO se guarda ni en el móvil: DNI, cuenta, tarjeta
+     sanitaria, alergias y salud, ni fotos o firmas (data:…). Un móvil
+     compartido o perdido no tiene por qué llevarlos. Al volver, esos
+     campos salen vacíos y se escriben otra vez (las páginas ya lo
+     llevan: `|| ''` / `!= null` al rellenar). */
+  var NO_SE_GUARDA = /^(dni|tutor_dni|nie|pasaporte|iban|titular_cuenta|sip|alergias|salud|aviso_salud|medicacion)$/i;
+  function sinLoDelicado(v) {
+    if (Array.isArray(v)) return v.map(sinLoDelicado);
+    if (v && typeof v === 'object') {
+      var o = {};
+      Object.keys(v).forEach(function (k) {
+        if (NO_SE_GUARDA.test(k)) return;
+        var x = v[k];
+        if (typeof x === 'string' && x.slice(0, 5) === 'data:') return;
+        o[k] = sinLoDelicado(x);
+      });
+      return o;
+    }
+    return v;
+  }
+
   F.guardar = function (clave, datos) {
     try {
       localStorage.setItem('apolana-form-' + clave, JSON.stringify({
-        cuando: Date.now(), datos: datos
+        cuando: Date.now(), datos: sinLoDelicado(datos)
       }));
       return true;
     } catch (e) { return false; }   /* navegación privada: no pasa nada */
