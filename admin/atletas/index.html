@@ -11,6 +11,24 @@
 <link rel="stylesheet" href="../../assets/css/apolana.css?v=3f7ff4ee">
 <link rel="stylesheet" href="../../assets/css/piel-neutra.css?v=1f31f2b9">
 <script>window.APOLANA_BASE="../../";</script>
+<script>
+/* Trae TODAS las filas de una consulta, de 1000 en 1000. El servidor corta cada
+   respuesta en 1000 filas SIN avisar (el 9-dic-2026 los recibos ya eran 1.050 y
+   Cobros enseñaba 1.000). Se ordena al final por id para que las tandas no se
+   pisen. Devuelve { data, error } como una consulta normal.
+   Uso: apoTodas(function () { return sb.from('pagos').select('…'); }) */
+window.apoTodas = async function (hacer) {
+  var todo = [], i = 0;
+  for (;;) {
+    var r = await hacer().order('id', { ascending: true }).range(i, i + 999);
+    if (r.error) return { data: null, error: r.error };
+    var d = r.data || [];
+    todo = todo.concat(d);
+    if (d.length < 1000) return { data: todo, error: null };
+    i += 1000;
+  }
+};
+</script>
 <script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
 <script src="../../assets/js/db.js?v=421f991c" defer></script>
 <!-- La escalera de categorías, sin `defer` a propósito: los bloques de
@@ -1333,9 +1351,9 @@ APOLANA_ADMIN.listo(function (sb) {
       r.data.forEach(function (m) { if (m.atleta_id) (MOVS[m.atleta_id] = MOVS[m.atleta_id] || []).push(m); });
     } else {
       /* Plan B: los recibos del libro de cobros, como hacía esta pantalla. */
-      var rp = await sb.from('pagos')
+      var rp = await apoTodas(function () { return sb.from('pagos')
         .select('id,atleta_id,concepto,importe,estado,fecha_vencimiento,fecha_pago,created_at,metodo,anulado')
-        .order('fecha_vencimiento', { ascending: false, nullsFirst: false });
+        .order('fecha_vencimiento', { ascending: false, nullsFirst: false }); });
       if (rp.error) { SIN_RECIBOS = true; return; }
       (rp.data || []).forEach(function (p) {
         if (!p.atleta_id || p.anulado) return;
@@ -1656,9 +1674,9 @@ APOLANA_ADMIN.listo(function (sb) {
   async function cargar() {
     var tb = $('pl-filas');
     tb.innerHTML = ADM.esqueleto(3);
-    var pA = sb.from('atletas')
+    var pA = apoTodas(function () { return sb.from('atletas')
       .select('id,nombre,apellidos,categoria,estado,grupo_id,perfil_id,perfil_padre_id,fecha_nacimiento,tipo_membresia,fecha_prueba_fin,permiso_imagen,telefono,numero_socio,secciones,created_at,email,email_tutor')
-      .order('apellidos');
+      .order('apellidos'); });
     var pG = sb.from('atleta_grupos').select('atleta_id,grupo_id,principal,desde');
     var pM = PUEDE_DINERO_P.then(function (puede) { return puede ? cargarMovs() : null; });
     var pC = cargarCubo().catch(function () {});

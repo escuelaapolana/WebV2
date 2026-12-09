@@ -11,6 +11,24 @@
 <link rel="stylesheet" href="../../assets/css/apolana.css?v=3f7ff4ee">
 <link rel="stylesheet" href="../../assets/css/piel-neutra.css?v=1f31f2b9">
 <script>window.APOLANA_BASE="../../";</script>
+<script>
+/* Trae TODAS las filas de una consulta, de 1000 en 1000. El servidor corta cada
+   respuesta en 1000 filas SIN avisar (el 9-dic-2026 los recibos ya eran 1.050 y
+   Cobros enseñaba 1.000). Se ordena al final por id para que las tandas no se
+   pisen. Devuelve { data, error } como una consulta normal.
+   Uso: apoTodas(function () { return sb.from('pagos').select('…'); }) */
+window.apoTodas = async function (hacer) {
+  var todo = [], i = 0;
+  for (;;) {
+    var r = await hacer().order('id', { ascending: true }).range(i, i + 999);
+    if (r.error) return { data: null, error: r.error };
+    var d = r.data || [];
+    todo = todo.concat(d);
+    if (d.length < 1000) return { data: todo, error: null };
+    i += 1000;
+  }
+};
+</script>
 <script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
 <script src="../../assets/js/db.js?v=421f991c" defer></script>
 <script src="../../assets/js/admin-auth.js?v=c1b4a9b9"></script>
@@ -363,7 +381,7 @@ APOLANA_ADMIN.listo(function (sb) {
     sinLeer = { personas: false, productos: false };
     var noLeido = [];
 
-    var ra = await sb.from('atletas').select('id,nombre,apellidos').order('apellidos').order('nombre');
+    var ra = await apoTodas(function () { return sb.from('atletas').select('id,nombre,apellidos').order('apellidos').order('nombre'); });
     if (ra.error) { sinLeer.personas = true; noLeido.push('los atletas'); }
     atletas = ra.error ? [] : (ra.data || []);
     atletasPorId = {}; atletas.forEach(function (a) { atletasPorId[a.id] = a; });
