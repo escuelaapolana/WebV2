@@ -104,14 +104,23 @@ class Doc:
                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
                  '</Relationships>')
-        tmp = ruta + '.tmp'
+        # Se arma fuera de Drive y se copia encima: desde launchd, Drive no deja
+        # renombrar sobre un fichero que ya existe (os.replace da EPERM).
+        import tempfile, shutil
+        fd, tmp = tempfile.mkstemp(suffix='.docx'); os.close(fd)
         with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
             z.writestr('[Content_Types].xml', tipos)
             z.writestr('_rels/.rels', rels)
             z.writestr('word/_rels/document.xml.rels', drels)
             z.writestr('word/document.xml', doc)
             z.writestr('word/styles.xml', estilos)
-        os.replace(tmp, ruta)
+        try:
+            shutil.copyfile(tmp, ruta)
+        except PermissionError:
+            # Fichero creado desde otra app (p. ej. lanzado a mano): se quita y se pone de nuevo.
+            os.remove(ruta)
+            shutil.copyfile(tmp, ruta)
+        os.remove(tmp)
 
 
 # ---------- contenido ----------
