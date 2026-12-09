@@ -88,13 +88,19 @@ async function comoUsuario(rpc: string, jwt: string): Promise<boolean> {
   try { return (await r.json()) === true; } catch { return false; }
 }
 
+// Escapa lo que viene de la base antes de meterlo en el HTML del correo
+// (un nombre con «<» o «"» no puede convertirse en HTML). Auditoría S14.
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
 function correoHtml(saludo: string): string {
   return `<!doctype html><html lang="es"><body style="margin:0;background:#f4f4f5;padding:24px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#18181b">
     <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e4e4e7">
       <div style="background:#0b5d3b;color:#fff;padding:20px 24px;font-size:18px;font-weight:700">Club Atletismo Apolana</div>
       <div style="padding:24px">
         <p style="margin:0 0 12px;font-size:16px;font-weight:600">¡Bienvenido/a al Club Atletismo Apolana!</p>
-        <p style="margin:0 0 20px;color:#3f3f46;line-height:1.5">${saludo} Ya puedes entrar en tu zona del club: pulsa el botón y pide tu enlace de acceso con <b>este mismo correo</b>.</p>
+        <p style="margin:0 0 20px;color:#3f3f46;line-height:1.5">${esc(saludo)} Ya puedes entrar en tu zona del club: pulsa el botón y pide tu enlace de acceso con <b>este mismo correo</b>.</p>
         <p style="margin:0 0 20px"><a href="${URL_BASE}portal/" style="display:inline-block;background:#0b5d3b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:600">Entrar en el club</a></p>
         <p style="margin:0;color:#71717a;font-size:13px">Si tienes cualquier duda, contesta a este correo y te ayudamos.</p>
       </div>

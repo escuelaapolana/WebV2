@@ -91,6 +91,12 @@ async function rpcServicio(rpc: string, body: unknown): Promise<unknown> {
   try { return t ? JSON.parse(t) : null; } catch { return t; }
 }
 
+// Escapa lo que viene de la base antes de meterlo en el HTML del correo
+// (un nombre con «<» o «"» no puede convertirse en HTML). Auditoría S14.
+function esc(s: unknown): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
 // "AREEJ AHMED" -> "Areej Ahmed"
 function tituloCase(s: string): string {
   return String(s || "").toLowerCase().replace(/(^|[\s'-])([\p{L}])/gu, (_m, p, c) => p + c.toUpperCase());
@@ -123,10 +129,10 @@ function lineasFranjas(franjas: Franja[]): string[] {
 function bloqueHijos(hijos: Hijo[]): string {
   const items = (hijos || []).map((h) => {
     const lineas = lineasFranjas(h.franjas)
-      .map((l) => `<div style="color:#334155;font-size:14px;line-height:1.5">🏊 ${l}</div>`)
+      .map((l) => `<div style="color:#334155;font-size:14px;line-height:1.5">🏊 ${esc(l)}</div>`)
       .join("");
     return `<div style="padding:12px 14px;border:1px solid #e2e8f0;border-radius:12px;margin:0 0 10px;background:#f8fafc">
-        <div style="font-weight:700;color:#0f172a;font-size:15px;margin:0 0 4px">${tituloCase(h.nombre)}</div>
+        <div style="font-weight:700;color:#0f172a;font-size:15px;margin:0 0 4px">${esc(tituloCase(h.nombre))}</div>
         ${lineas || '<div style="color:#64748b;font-size:14px">Horario por confirmar</div>'}
       </div>`;
   }).join("");
@@ -223,7 +229,7 @@ function lineasFranjasMaster(franjas: FranjaM[]): string[] {
 }
 function correoMasterHtml(nombre: string, franjas: FranjaM[], enlace: string, yaTiene = false): string {
   const lineas = lineasFranjasMaster(franjas)
-    .map((l) => `<div style="color:#334155;font-size:15px;line-height:1.6">🏊 ${l}</div>`).join("")
+    .map((l) => `<div style="color:#334155;font-size:15px;line-height:1.6">🏊 ${esc(l)}</div>`).join("")
     || '<div style="color:#64748b">Horario por confirmar</div>';
   const nom = tituloCase(nombre).split(" ")[0] || "";
   return `<!doctype html><html lang="es"><body style="margin:0;background:#eef2f5;padding:24px 12px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
@@ -233,7 +239,7 @@ function correoMasterHtml(nombre: string, franjas: FranjaM[], enlace: string, ya
         <div style="font-size:20px;font-weight:800;margin-top:2px">Club Atletismo Apolana</div>
       </div>
       <div style="padding:24px">
-        <p style="margin:0 0 12px;font-size:16px">¡Hola${nom ? " " + nom : ""}! 👋</p>
+        <p style="margin:0 0 12px;font-size:16px">¡Hola${nom ? " " + esc(nom) : ""}! 👋</p>
         <p style="margin:0 0 18px;color:#334155;line-height:1.55">Ya puedes entrar a la <b>Web y App del club</b> para llevar tu natación desde el móvil. Solo tienes que pulsar el botón y crear tu contraseña.</p>
         <p style="margin:0 0 18px;text-align:center">
           <a href="${enlace}" style="display:inline-block;background:#12a3a3;color:#fff;text-decoration:none;padding:14px 26px;border-radius:12px;font-weight:700;font-size:16px">Entrar y crear mi contraseña</a>
