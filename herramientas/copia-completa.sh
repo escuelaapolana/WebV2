@@ -82,4 +82,19 @@ esac
 ls -1t "$DEST"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
 ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
 
+# Copia fuera del Mac: a la carpeta privada de Google Drive (Drive para
+# escritorio, modo «transmitir»: se sube sola). Misma rotación que en local.
+NUBE="${COPIA_NUBE:-$HOME/Library/CloudStorage/GoogleDrive-andres.apolana@gmail.com/Mi unidad/Apolana · Copia privada (no compartir)}"
+if [ -d "$NUBE" ]; then
+  if cp "$OUT" "$NUBE/"; then
+    echo "☁️  Copiada a Drive: $(basename "$OUT")"
+    ls -1t "$NUBE"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
+    ls -1t "$NUBE"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
+  else
+    echo "⚠️  No se pudo copiar a Drive (¿permiso de macOS?). La copia local sí está." >&2
+  fi
+else
+  echo "⚠️  No encuentro la carpeta de Drive ($NUBE). La copia local sí está." >&2
+fi
+
 echo "✅ $OUT ($(ls -lh "$OUT" | awk '{print $5}'))"
