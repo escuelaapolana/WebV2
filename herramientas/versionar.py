@@ -34,9 +34,19 @@ def assets():
     return out
 
 
+# En el gancho, lo que cuenta es lo que va en el commit (el índice de git), no
+# la copia de trabajo: si otra sesión tiene un JS a medias, su huella no se
+# puede colar en las páginas de este commit (plan maestro B0.5, pasó el 9-dic).
+INDICE = {}
+
+
 def huella(ruta):
-    with open(ruta, 'rb') as fh:
-        datos = fh.read()
+    rel = os.path.relpath(ruta, RAIZ)
+    if rel in INDICE:
+        datos = INDICE[rel]
+    else:
+        with open(ruta, 'rb') as fh:
+            datos = fh.read()
     # Lo que este mismo script escribe (?v=…) no cuenta para la huella propia:
     # así un JS que carga a otro no cambia de huella en bucle.
     datos = re.sub(rb'\?v=[0-9a-f]{8}', b'', datos)
@@ -77,14 +87,25 @@ def main():
     # En el gancho: los ficheros con cambios SIN preparar de antes no se añaden
     # (no queremos colar en el commit trabajo a medias de otra cosa).
     a_medias = set(git('diff', '--name-only').split()) if gancho else set()
+    no_tocar = set()
+    sin_seguir = set(git('ls-files', '--others', '--exclude-standard').split()) if gancho else set()
     rutas = assets()
+    if gancho:
+        import subprocess
+        for n, r in list(rutas.items()):
+            rel = os.path.relpath(r, RAIZ)
+            if rel in sin_seguir:
+                del rutas[n]          # un JS nuevo de otra sesión: ni se versiona ni se referencia
+            elif rel in a_medias:
+                INDICE[rel] = subprocess.run(['git', 'show', ':' + rel], cwd=RAIZ, capture_output=True).stdout
+    no_tocar = a_medias | sin_seguir
     tocados = set()
     # Primero los JS (los que cargan a otros cambian; se repite hasta que no cambie nada)
     for _ in range(6):
         huellas = {n: huella(r) for n, r in rutas.items()}
         cambio = False
         for n, r in rutas.items():
-            if not n.endswith('.js'):
+            if not n.endswith('.js') or os.path.relpath(r, RAIZ) in no_tocar:
                 continue
             t = open(r, encoding='utf-8').read()
             nt = versiona_texto(t, {k: v for k, v in huellas.items() if k != n}, True)
@@ -97,6 +118,8 @@ def main():
             break
     huellas = {n: huella(r) for n, r in rutas.items()}
     for p in paginas():
+        if os.path.relpath(p, RAIZ) in no_tocar:
+            continue
         t = open(p, encoding='utf-8').read()
         nt = versiona_texto(t, huellas, False)
         if nt != t:
@@ -106,10 +129,7 @@ def main():
     for p in sorted(tocados):
         rel = os.path.relpath(p, RAIZ)
         if gancho:
-            if rel in a_medias:
-                print('versionar: ' + rel + ' tiene cambios sin preparar; su ?v= se sube en el próximo commit', file=sys.stderr)
-            else:
-                git('add', '--', rel)
+            git('add', '--', rel)
         else:
             print(rel)
     if comprobar and tocados:

@@ -1,12 +1,39 @@
 #!/bin/sh
 # Sella version.txt en cada commit que toque OTROS ficheros. Así la app
 # instalada (PWA) detecta que hay una versión nueva y ofrece recargar
-# (lo comprueba assets/js/db.js). Nunca aborta el commit (exit 0).
+# (lo comprueba assets/js/db.js). Y versiona los .js/.css con ?v=<huella>
+# (herramientas/versionar.py): Cloudflare los guarda horas y, si la dirección
+# no cambia, la gente sigue con el JS viejo.
+#
+# Si no se puede versionar (no hay Python o versionar.py falla) el commit SE
+# PARA con un aviso, en vez de subir páginas con huellas viejas sin que nadie
+# se entere (plan maestro B0.5). Para saltarlo a sabiendas:
+#     APOLANA_SIN_VERSIONAR=1 git commit ...
+# Python: en Mac es «python3»; en Windows suele ser «python» o «py» (se prueban
+# los tres).
 staged=$(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null | grep -v '^version\.txt$')
-if [ -n "$staged" ]; then
-  date -u +%Y%m%d%H%M%S > version.txt 2>/dev/null && git add version.txt 2>/dev/null
-  # Versiona los .js/.css con ?v=<huella> en páginas y JS (Cloudflare los guarda
-  # horas: con nombre nuevo siempre trae el último). Ver herramientas/versionar.py
-  python3 herramientas/versionar.py --gancho >/dev/null 2>&1 || true
+[ -z "$staged" ] && exit 0
+date -u +%Y%m%d%H%M%S > version.txt 2>/dev/null && git add version.txt 2>/dev/null
+[ -n "$APOLANA_SIN_VERSIONAR" ] && exit 0
+
+PY=""
+for p in python3 python py; do
+  if command -v "$p" >/dev/null 2>&1 && "$p" -c "import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)" >/dev/null 2>&1; then
+    PY="$p"; break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "" >&2
+  echo "✋ Commit parado: no encuentro Python 3 (probé python3, python y py)." >&2
+  echo "   Sin él no se pueden poner al día las huellas ?v= de los .js/.css." >&2
+  echo "   Instala Python 3, o si sabes que no hace falta: APOLANA_SIN_VERSIONAR=1 git commit ..." >&2
+  exit 1
+fi
+if ! salida=$("$PY" herramientas/versionar.py --gancho 2>&1); then
+  echo "" >&2
+  echo "✋ Commit parado: herramientas/versionar.py ha fallado." >&2
+  echo "$salida" | tail -5 >&2
+  echo "   Arréglalo y vuelve a hacer el commit, o a sabiendas: APOLANA_SIN_VERSIONAR=1 git commit ..." >&2
+  exit 1
 fi
 exit 0
