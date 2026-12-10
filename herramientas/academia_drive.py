@@ -223,6 +223,13 @@ def doc_grupo(datos):
 
 
 def main():
+    # --si-toca (tarea de launchd cada hora): solo si la última vez fue hace más
+    # de 20 h. El Mac rara vez está encendido a una hora fija de noche.
+    sello = os.path.expanduser('~/Proyectos/Apolana-backups/registro/academia-drive.sello')
+    if '--si-toca' in os.sys.argv:
+        import time
+        if os.path.exists(sello) and time.time() - os.path.getmtime(sello) < 20 * 3600:
+            return
     if not os.path.isdir(DRIVE):
         raise SystemExit('No encuentro Google Drive para escritorio (%s).' % DRIVE)
     r = subprocess.run(['bash', os.path.join(RAIZ, '.secrets', 'psql.sh'), '-At', '-v', 'ON_ERROR_STOP=1'],
@@ -246,6 +253,7 @@ def main():
     for nombre, ses in sorted(por_atleta.items()):
         doc_atleta(nombre, ses).guardar(os.path.join(carpeta, nombre + '.docx'))
     doc_grupo(datos).guardar(os.path.join(DEST, 'Academia AC98 · grupo completo.docx'))
+    open(sello, 'w').write(dt.datetime.now().isoformat())
     print('Sesiones: %d · atletas: %d → %s' % (len(datos), len(por_atleta), DEST))
 
 

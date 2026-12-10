@@ -36,6 +36,17 @@ DEST="$HOME/Proyectos/Apolana-backups"
 mkdir -p "$DEST"
 STAMP="$(date +%Y%m%d_%H%M)"
 TIPO="base"; [ "${1:-}" = "--ficheros" ] && TIPO="completa"
+# --si-toca (lo usan las tareas de launchd, que se lanzan cada hora): el Mac
+# casi nunca está encendido de madrugada, así que en vez de una hora fija se
+# hace la copia la primera vez que el Mac está encendido cuando ya toca:
+# base si la última tiene más de 20 h, completa si tiene más de 6 días.
+if [ "${2:-${1:-}}" = "--si-toca" ] || [ "${1:-}" = "--si-toca" ]; then
+  LIMITE_MIN=$([ "$TIPO" = completa ] && echo 8640 || echo 1200)
+  if [ -n "$(find "$DEST" -maxdepth 1 -name "apolana_${TIPO}_*.tar.gz.gpg" -mmin -"$LIMITE_MIN" 2>/dev/null | head -1)" ]; then
+    exit 0
+  fi
+  echo "— $(date '+%d/%m %H:%M') · toca copia $TIPO"
+fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/apolana_$STAMP"; W="$TMP/apolana_$STAMP"
 
