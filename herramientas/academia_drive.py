@@ -20,7 +20,7 @@ import json, os, subprocess, zipfile, datetime as dt
 from xml.sax.saxutils import escape
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DRIVE = os.path.expanduser('~/Library/CloudStorage/GoogleDrive-andres.apolana@gmail.com/Mi unidad')
+DRIVE = os.path.expanduser('~/Library/CloudStorage/GoogleDrive-andres.clavero@atletismoapolana.com/Mi unidad')
 DEST = os.path.join(DRIVE, 'Apolana · Academia · Entrenamientos')
 
 SQL = r"""

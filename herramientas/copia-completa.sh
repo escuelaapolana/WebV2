@@ -84,7 +84,7 @@ ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I
 
 # Copia fuera del Mac: a la carpeta privada de Google Drive (Drive para
 # escritorio, modo «transmitir»: se sube sola). Misma rotación que en local.
-NUBE="${COPIA_NUBE:-$HOME/Library/CloudStorage/GoogleDrive-andres.apolana@gmail.com/Mi unidad/Apolana · Copia privada (no compartir)}"
+NUBE="${COPIA_NUBE:-$HOME/Library/CloudStorage/GoogleDrive-andres.clavero@atletismoapolana.com/Mi unidad/Apolana · Copia privada (no compartir)}"
 if [ -d "$NUBE" ]; then
   if cp "$OUT" "$NUBE/"; then
     echo "☁️  Copiada a Drive: $(basename "$OUT")"
