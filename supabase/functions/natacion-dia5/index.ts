@@ -100,7 +100,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: true, aplicar, cuotas: filas });
   }
 
-  // Modo UNA cuota (26-nov-2026, caso Enzo): { cuota_id, nuevo: "AAAA-MM-DD" }
+  // Modo UNA cuota (26-nov-2026, caso Enzo): { cuota_id, nuevo: "AAAA-MM-DD"[, importe_cent, fin, meses, nota] }
   // pone su próximo cobro en ese día (08:00 UTC), sin cobrar ni devolver el
   // hueco (trial_end + proration none), y recoloca la parada en su `fin`.
   if (typeof cuerpo.cuota_id === "string" && typeof cuerpo.nuevo === "string") {
@@ -111,6 +111,11 @@ Deno.serve(async (req: Request) => {
     if (importeNuevo != null && !(importeNuevo >= 50)) return json({ error: "importe_cent no válido" }, 400);
     const finNuevo = typeof cuerpo.fin === "string" ? cuerpo.fin : null;
     if (finNuevo != null && !/^\d{4}-\d{2}-\d{2}$/.test(finNuevo)) return json({ error: "fin debe ser AAAA-MM-DD" }, 400);
+    // (10-dic-2026, caso Kheira) Opcional: meses = cada cuántos meses se cobra (1 mensual, 3 trimestral).
+    // Cambia el periodo de la suscripción; va SIEMPRE con importe_cent (el precio del periodo nuevo).
+    const mesesNuevo = cuerpo.meses == null ? null : Math.round(Number(cuerpo.meses));
+    if (mesesNuevo != null && !(mesesNuevo >= 1 && mesesNuevo <= 12)) return json({ error: "meses debe ser de 1 a 12" }, 400);
+    if (mesesNuevo != null && importeNuevo == null) return json({ error: "para cambiar los meses hace falta importe_cent" }, 400);
     const r1 = await rest(`cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,fin,origen,importe_cent,nota,concepto&id=eq.${encodeURIComponent(cuerpo.cuota_id)}`);
     const c = Array.isArray(r1.datos) ? r1.datos[0] : null;
     if (!c?.stripe_subscription_id || c.origen !== "natacion") return json({ error: "cuota sin suscripción de natación" }, 404);
@@ -119,13 +124,19 @@ Deno.serve(async (req: Request) => {
     if (!g.ok || !s || ["canceled", "incomplete_expired"].includes(String(s.status))) return json({ error: `Stripe: ${s?.status ?? g.estado}` }, 409);
     const nuevo = diaDeMes(Number(mm[1]), Number(mm[2]), 0, Number(mm[3]));
     if (nuevo <= ahoraUnix() + 49 * 3600) return json({ error: "fecha demasiado cerca" }, 400);
-    const x = cancelAtExacto({ ...s, billing_cycle_anchor: nuevo }, finUnixDe(finNuevo ?? c.fin));
-    if ("error" in x) return json({ error: x.error }, 409);
     const item = s.items?.data?.[0];
+    // Para calcular la parada con el periodo NUEVO (si cambia), se simula la suscripción con ese periodo.
+    const sCalc = mesesNuevo == null ? s : {
+      ...s, items: { data: [{ ...item, price: { ...(item?.price ?? {}), recurring: { interval: "month", interval_count: mesesNuevo } } }] },
+    };
+    const x = cancelAtExacto({ ...sCalc, billing_cycle_anchor: nuevo }, finUnixDe(finNuevo ?? c.fin));
+    if ("error" in x) return json({ error: x.error }, 409);
     const fila: Record<string, unknown> = {
       quien: `${c.nombre ?? ""} ${c.apellidos ?? ""}`.trim(), estado: s.status,
       importe_antes: (item?.price?.unit_amount ?? 0) / 100, importe_despues: (importeNuevo ?? item?.price?.unit_amount ?? 0) / 100,
       fin_antes: c.fin, fin_despues: finNuevo ?? c.fin,
+      meses_antes: item?.price?.recurring ? (item.price.recurring.interval === "year" ? 12 : 1) * (item.price.recurring.interval_count ?? 1) : null,
+      meses_despues: mesesNuevo ?? undefined,
       antes: aFecha(proximoDe(s)), despues: aFecha(nuevo), cancel_antes: aFecha(s.cancel_at), cancel_despues: aFecha(x.cancelAt), cobros_restantes: x.cobros,
     };
     if (aplicar) {
@@ -137,13 +148,13 @@ Deno.serve(async (req: Request) => {
         q.set("items[0][price_data][currency]", String(item.price.currency ?? "eur"));
         q.set("items[0][price_data][product]", String(item.price.product));
         q.set("items[0][price_data][unit_amount]", String(importeNuevo));
-        q.set("items[0][price_data][recurring][interval]", String(rec.interval));
-        q.set("items[0][price_data][recurring][interval_count]", String(rec.interval_count ?? 1));
+        q.set("items[0][price_data][recurring][interval]", mesesNuevo != null ? "month" : String(rec.interval));
+        q.set("items[0][price_data][recurring][interval_count]", String(mesesNuevo ?? rec.interval_count ?? 1));
       }
       let u = await stripe("POST", `subscriptions/${encodeURIComponent(s.id)}`, q.toString());
       // Los productos que nacen en la pasarela (product_data) quedan archivados y
       // Stripe no deja colgarles un precio nuevo: se crea un producto con su nombre.
-      if (!u.ok && importeNuevo != null && /inactive/i.test(String(u.datos?.error?.message ?? ""))) {
+      if (!u.ok && importeNuevo != null && /inactive|archived/i.test(String(u.datos?.error?.message ?? ""))) {
         const pv = await stripe("GET", `products/${encodeURIComponent(String(item.price.product))}`);
         const pn = await stripe("POST", "products", new URLSearchParams({ name: String(pv.datos?.name || c.concepto || "Cuota de natación") }).toString());
         if (pn.ok && pn.datos?.id) {
@@ -156,10 +167,12 @@ Deno.serve(async (req: Request) => {
       const v = await stripe("POST", `subscriptions/${encodeURIComponent(s.id)}`, `cancel_at=${x.cancelAt}&proration_behavior=none`);
       if (!v.ok) fila.error_parada = v.datos?.error?.message ?? `Stripe ${v.estado}`;
       const fin = await stripe("GET", `subscriptions/${encodeURIComponent(s.id)}`);
-      fila.comprobado = { estado: fin.datos?.status, proximo: aFecha(proximoDe(fin.datos)), ancla: aFecha(fin.datos?.billing_cycle_anchor), cancel_at: aFecha(fin.datos?.cancel_at), importe: (fin.datos?.items?.data?.[0]?.price?.unit_amount ?? 0) / 100 };
+      fila.comprobado = { estado: fin.datos?.status, proximo: aFecha(proximoDe(fin.datos)), ancla: aFecha(fin.datos?.billing_cycle_anchor), cancel_at: aFecha(fin.datos?.cancel_at), importe: (fin.datos?.items?.data?.[0]?.price?.unit_amount ?? 0) / 100,
+        meses: fin.datos?.items?.data?.[0]?.price?.recurring?.interval_count ?? null };
       const cambios: Record<string, unknown> = { proximo_cobro: aFecha(nuevo), cancel_programado: v.ok };
       if (importeNuevo != null) cambios.importe_cent = importeNuevo;
       if (finNuevo != null) cambios.fin = finNuevo;
+      if (mesesNuevo != null) cambios.periodicidad = mesesNuevo === 3 ? "trimestral" : mesesNuevo === 1 ? "mensual" : cambios.periodicidad;
       if (typeof cuerpo.nota === "string" && cuerpo.nota.trim()) cambios.nota = `${c.nota ?? ""} · ${cuerpo.nota.trim()}`.replace(/^ · /, "");
       await rest(`cuotas_entreno?id=eq.${encodeURIComponent(c.id)}`, {
         method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(cambios),
