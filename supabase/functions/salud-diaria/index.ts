@@ -99,6 +99,29 @@ async function comprobarBase(): Promise<{ fallos: Fallo[]; notas: string[]; comp
   }
 }
 
+// ---- 1b · Copias de seguridad (plan maestro B0.7, mig 567) -----------------
+// Las hace el Mac de Andrés y las apunta en copias_registro. Si la última tiene
+// más de 48 h (Mac apagado, tarea rota, sin conexión) o no llegó a Drive, aviso.
+const DONDE_COPIAS = "Copias de seguridad (Mac de Andrés → Drive del club)";
+async function comprobarCopias(): Promise<{ fallos: Fallo[]; notas: string[] }> {
+  try {
+    const r = await rest("copias_registro?select=cuando,tipo,en_drive,bytes&order=cuando.desc&limit=1");
+    const u = Array.isArray(r.datos) ? r.datos[0] : null;
+    if (!r.ok) return { fallos: [], notas: [`No se ha podido leer copias_registro (HTTP ${r.estado}).`] };
+    if (!u) return { fallos: [{ clave: "copias:ninguna", titulo: "No consta ninguna copia de seguridad", donde: DONDE_COPIAS,
+      detalle: "copias_registro vacío: revisar las tareas com.apolana.copia-base / copia-completa del Mac" }], notas: [] };
+    const horas = (Date.now() - new Date(u.cuando).getTime()) / 3600000;
+    const fallos: Fallo[] = [];
+    if (horas > 48) fallos.push({ clave: "copias:vieja", titulo: `La última copia de seguridad es de hace ${Math.floor(horas / 24)} días`,
+      donde: DONDE_COPIAS, detalle: `Última: ${u.cuando} (${u.tipo}). ¿Mac apagado o la tarea de las 3:30 falla? Ver ~/Proyectos/Apolana-backups/registro/` });
+    else if (!u.en_drive) fallos.push({ clave: "copias:drive", titulo: "La última copia de seguridad no ha llegado a Drive",
+      donde: DONDE_COPIAS, detalle: `Está solo en el Mac (${u.cuando}). ¿Drive para escritorio cerrado o sin permiso?` });
+    return { fallos, notas: [`Última copia: ${u.tipo}, hace ${Math.round(horas)} h, ${Math.round((u.bytes || 0) / 1048576)} MB${u.en_drive ? ", en Drive" : ""}.`] };
+  } catch (e) {
+    return { fallos: [], notas: [`Copias: no comprobado (${String((e as Error)?.message ?? e).slice(0, 100)}).`] };
+  }
+}
+
 // ---- 2 · Las Edge arrancan --------------------------------------------------
 // OPTIONS a las de formularios (contestan «ok» sin hacer nada) y GET a los
 // webhooks (contestan 405 sin hacer nada). 5xx o 404 = rota / sin desplegar.
@@ -295,12 +318,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const rCfg = await rest("pagos_config?select=modo&id=eq.1&limit=1").catch(() => null);
   const modo: string | null = Array.isArray(rCfg?.datos) && rCfg!.datos[0] ? String(rCfg!.datos[0].modo) : null;
 
-  const [base, edges, brevo, stripe] = await Promise.all([
-    comprobarBase(), comprobarEdges(), comprobarBrevo(), comprobarStripe(modo),
+  const [base, edges, brevo, stripe, copias] = await Promise.all([
+    comprobarBase(), comprobarEdges(), comprobarBrevo(), comprobarStripe(modo), comprobarCopias(),
   ]);
-  const fallos: Fallo[] = [...base.fallos, ...edges.fallos, ...brevo, ...stripe.fallos];
-  const notas: string[] = [...base.notas, ...stripe.notas];
-  const comprobado = [...base.comprobado, "edges", "brevo", "stripe"];
+  const fallos: Fallo[] = [...base.fallos, ...edges.fallos, ...brevo, ...stripe.fallos, ...copias.fallos];
+  const notas: string[] = [...base.notas, ...stripe.notas, ...copias.notas];
+  const comprobado = [...base.comprobado, "edges", "brevo", "stripe", "copias"];
   const ok = fallos.length === 0;
 
   let correoEnviado = false;

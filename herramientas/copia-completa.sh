@@ -85,8 +85,10 @@ ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I
 # Copia fuera del Mac: a la carpeta privada de Google Drive (Drive para
 # escritorio, modo «transmitir»: se sube sola). Misma rotación que en local.
 NUBE="${COPIA_NUBE:-$HOME/Library/CloudStorage/GoogleDrive-andres.clavero@atletismoapolana.com/Mi unidad/Apolana · Copia privada (no compartir)}"
+EN_DRIVE=false
 if [ -d "$NUBE" ]; then
   if cp "$OUT" "$NUBE/"; then
+    EN_DRIVE=true
     echo "☁️  Copiada a Drive: $(basename "$OUT")"
     ls -1t "$NUBE"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
     ls -1t "$NUBE"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
@@ -98,3 +100,9 @@ else
 fi
 
 echo "✅ $OUT ($(ls -lh "$OUT" | awk '{print $5}'))"
+
+# Que el servidor sepa que hay copia (mig 567): si deja de haberlas, la
+# revisión diaria (salud-diaria) avisa por correo. Si falla, no pasa nada.
+PGPASSWORD="$PW" /opt/homebrew/opt/libpq/bin/psql "${CON[@]}" -q -c \
+  "insert into public.copias_registro (tipo, fichero, bytes, en_drive) values ('$TIPO', '$(basename "$OUT")', $(stat -f%z "$OUT"), $EN_DRIVE)" \
+  >/dev/null 2>&1 || echo "⚠️  No se pudo apuntar la copia en la base (no afecta a la copia)." >&2
