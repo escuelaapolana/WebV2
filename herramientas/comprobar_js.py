@@ -9,7 +9,7 @@ página .html. Necesita node. Sale con 1 si algo falla.
 import os, re, subprocess, sys, tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SALTAR = {'.git', '.claude', 'node_modules', '.secrets', 'supabase'}
+SALTAR = {'.git', '.claude', 'node_modules', '.secrets', 'supabase', 'maquetas'}
 SCRIPT = re.compile(r'<script(?![^>]*\bsrc=)([^>]*)>(.*?)</script>', re.S | re.I)
 
 

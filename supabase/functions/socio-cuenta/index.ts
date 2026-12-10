@@ -8,8 +8,9 @@
 //     La respuesta es siempre {ok:true}: no delata si el correo ya existía.
 //   · La contraseña NUNCA pasa por la base: la teclea la persona y va a
 //     Supabase Auth. Mínimo 8 caracteres.
-// Se despliega SIN verificar JWT (es un alta pública):
-//   supabase functions deploy socio-cuenta --no-verify-jwt
+//   · Desde el 10-dic-2026 (B1.1) exige que el correo se haya confirmado con
+//     el código de 6 cifras (Edge correo-codigo, mig 568).
+// Pública: verify_jwt = false en supabase/config.toml.
 // ============================================================
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -112,6 +113,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   });
   if (ritmo.datos !== true) {
     return responder({ error: "ritmo", mensaje: "Demasiados intentos desde aquí. Prueba de nuevo dentro de un rato." }, 429, origen);
+  }
+
+  // 0b · B1.1 (mig 568): solo se crea la cuenta si el correo se ha confirmado
+  //      con el código de 6 cifras en los últimos 30 minutos (Edge correo-codigo).
+  //      Sin eso, cualquiera podía ocupar la cuenta de otro escribiendo su correo.
+  const confirmado = await rest(`rpc/correo_codigo_usar`, { method: "POST", body: JSON.stringify({ p_email: email }) });
+  if (confirmado.datos !== true) {
+    return responder({ ok: false, error: "verificar", mensaje: "Antes hay que confirmar el correo con el código que te enviamos." }, 403, origen);
   }
 
   // 1 · Crear la cuenta (un trigger crea el perfil; luego lo dejamos 'socio').

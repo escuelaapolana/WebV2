@@ -468,6 +468,15 @@ document.addEventListener('DOMContentLoaded', function () {
           <input type="password" id="clave-2" autocomplete="new-password">
           <span class="error"></span>
         </div>
+        <!-- B1.1 · Código de 6 cifras: comprueba que el correo es de quien se apunta
+             antes de crear nada (mig 568 + Edge correo-codigo). Sale al pulsar el botón. -->
+        <div class="campo" id="caja-codigo" hidden>
+          <label for="codigo-correo">Código que te hemos enviado</label>
+          <p class="fina" id="codigo-texto" style="margin:0 0 8px">Te hemos mandado un correo con un código de 6 cifras. Escríbelo aquí (mira también en spam).</p>
+          <input type="text" id="codigo-correo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" style="letter-spacing:6px;font-size:22px;max-width:12ch">
+          <span class="error"></span>
+          <button type="button" class="btn-texto" id="codigo-otra-vez" style="margin-top:6px;padding-left:0">No me ha llegado: enviar otro</button>
+        </div>
       </div>
 
       <div id="fallo-envio" class="nota-form nota-form--error" style="display:none;margin-top:18px"></div>
@@ -851,6 +860,13 @@ document.addEventListener('DOMContentLoaded', function () {
       $('clave-2').focus(); $('caja-acceso').scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    /* B1.1 · Antes de guardar nada, el correo se confirma con un código. */
+    var correoAhora = $('email').value.trim().toLowerCase();
+    if (correoVerificado !== correoAhora) {
+      var bien = await confirmarCorreo(correoAhora);
+      if (!bien) return;
+      correoVerificado = correoAhora;
+    }
     enviando = true;
     var boton = $('enviar');
     boton.disabled = true;
@@ -970,6 +986,48 @@ document.addEventListener('DOMContentLoaded', function () {
          aquí: los dispara el servidor cuando Stripe confirma el cobro. */
       irAPagar(r.referencia, null);
     });
+  });
+
+  /* ---- B1.1 · Código de 6 cifras ----
+     Primer clic en «Hacerme socio»: se manda el código y aparece la casilla.
+     Segundo clic (con el código escrito): se comprueba y, si vale, sigue el
+     envío de siempre. socio-cuenta solo crea la cuenta si el correo se ha
+     confirmado en los últimos 30 minutos. */
+  var correoVerificado = null, codigoPara = null;
+  async function pedirCodigo(correo) {
+    codigoPara = correo;
+    try {
+      await window.APOLANA_DB.functions.invoke('correo-codigo', { body: { accion: 'enviar', email: correo } });
+    } catch (e) {}
+  }
+  async function confirmarCorreo(correo) {
+    var caja = $('caja-codigo'), err = caja.querySelector('.error'), inp = $('codigo-correo');
+    err.textContent = '';
+    if (caja.hidden || codigoPara !== correo) {
+      caja.hidden = false;
+      $('codigo-texto').innerHTML = 'Te hemos mandado un código de 6 cifras a <b>' + F.escapar(correo) + '</b>. Escríbelo aquí (mira también en spam) y vuelve a pulsar el botón.';
+      $('enviar').textContent = 'Confirmar código y hacerme socio';
+      inp.value = '';
+      await pedirCodigo(correo);
+      inp.focus(); caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return false;
+    }
+    var cod = inp.value.replace(/\D/g, '');
+    if (cod.length !== 6) { err.textContent = 'Escribe las 6 cifras del código.'; inp.focus(); return false; }
+    var r = null;
+    try { r = (await window.APOLANA_DB.functions.invoke('correo-codigo', { body: { accion: 'comprobar', email: correo, codigo: cod } })).data; } catch (e) {}
+    if (!r || !r.ok) { err.textContent = (r && r.mensaje) || 'No hemos podido comprobar el código. Prueba otra vez.'; inp.focus(); return false; }
+    caja.hidden = true;
+    return true;
+  }
+  document.addEventListener('click', function (ev) {
+    if (ev.target && ev.target.id === 'codigo-otra-vez') {
+      var c = $('email').value.trim().toLowerCase();
+      pedirCodigo(c).then(function () {
+        var err = $('caja-codigo').querySelector('.error');
+        err.textContent = 'Te hemos enviado otro código. Usa el último que llegue.';
+      });
+    }
   });
 
   /* Pantalla de PAGO PENDIENTE. Se pinta al enviar el formulario y en la vuelta
