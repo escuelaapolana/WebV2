@@ -185,6 +185,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     await api(`/rest/v1/rate_limit_log`, { method: "POST", body: JSON.stringify({ ip: ipCliente, accion: "entrenador-alta" }) });
   }
 
+  // B1.1 (mig 568): sin el correo confirmado con el código de 6 cifras (Edge
+  // correo-codigo) no se crea nada. Va antes de cualquier escritura.
+  if (await rpc("correo_codigo_usar", { p_email: email }) !== true) {
+    return responder({ ok: false, error: "Antes hay que confirmar el correo con el código que te enviamos." }, 200, origen);
+  }
+
   try {
     // 1 · Invitación de entrenador (anti-bots + rol dentro del RPC).
     const r = await rpc("alta_entrenador", {

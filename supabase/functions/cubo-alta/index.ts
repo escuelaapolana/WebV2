@@ -314,6 +314,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!rLleno.ok) console.error("[cubo-alta] aforo:", rLleno.estado, rLleno.datos);
   const enListaEspera = rLleno.ok && rLleno.datos === true;
 
+  // B1.1 (mig 568): sin el correo confirmado con el código de 6 cifras (Edge
+  // correo-codigo) no se crea nada. Va antes de cualquier escritura.
+  const confirmado = await rest(`rpc/correo_codigo_usar`, { method: "POST", body: JSON.stringify({ p_email: email }) });
+  if (confirmado.datos !== true) {
+    return responder({ error: "verificar", mensaje: "Antes hay que confirmar el correo con el código que te enviamos." }, 200, origen);
+  }
+
   // ---- 3 · Crear la cuenta. Un trigger crea el perfil (rol 'atleta' por
   //          defecto); justo después lo dejamos como 'cubo-atleta'. ----
   const conocido = await correoDelClub(email);

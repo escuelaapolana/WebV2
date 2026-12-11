@@ -242,6 +242,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return g?.id ?? null;
   }
 
+  // B1.1 (mig 568): sin el correo confirmado con el código de 6 cifras (Edge
+  // correo-codigo) no se crea nada. Va antes de cualquier escritura.
+  const confirmado = await rest(`rpc/correo_codigo_usar`, { method: "POST", body: JSON.stringify({ p_email: email }) });
+  if (confirmado.datos !== true) {
+    return responder({ error: "verificar", mensaje: "Antes hay que confirmar el correo con el código que te enviamos." }, 200, origen);
+  }
+
   // 4 · Cuenta: crear, o si ya existe añadir el papel cubo-atleta (sin quitar los demás).
   const conocido = await correoDelClub(email);
   let yaExistia = false;

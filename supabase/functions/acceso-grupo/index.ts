@@ -183,6 +183,12 @@ Deno.serve(async (peticion) => {
       return responder({ ok: false, error: "Ese código no vale para ningún grupo." }, 403, origen);
     }
 
+    // B1.1 (mig 568): sin el correo confirmado con el código de 6 cifras (Edge
+    // correo-codigo) no se crea nada. Va antes de cualquier escritura.
+    if (await rpc("correo_codigo_usar", { p_email: email }) !== true) {
+      return responder({ ok: false, error: "Antes hay que confirmar el correo con el código que te enviamos." }, 200, origen);
+    }
+
     // 3 · ¿Ya tiene cuenta? Entonces no se crea otra: que entre normal.
     //     La respuesta es la MISMA que si se crea (auditoría 1-nov): no se
     //     delata si un correo ya tiene cuenta.
