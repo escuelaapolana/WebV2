@@ -158,11 +158,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
         // ya tenía cuenta, entra con su contraseña de siempre; si necesita el rol
         // 'socio', se lo pone administración desde el panel.
       } else {
+        // B1.3 (11-dic, D6): el papel «socio» llega con el pago, no con el
+        // formulario. Hasta entonces la cuenta queda «pendiente» y el portal
+        // se lo explica; correo-alta-aviso (llamado por pago-webhook al firmar
+        // la domiciliación) la pasa a «socio». Si el pago llegó ANTES que esta
+        // cuenta (carrera), aquí ya se le da «socio».
+        const rA = await rest(`altas_socio?select=id&email=ilike.${encodeURIComponent(email)}` +
+          `&or=(pago_estado.in.(pagado,en_camino),aviso_enviado_en.not.is.null)&limit=1`);
+        const yaPagado = Array.isArray(rA.datos) && rA.datos.length > 0;
+        const papel = yaPagado ? "socio" : "pendiente";
         await rest(`perfiles?id=eq.${perfilId}`, {
           method: "PATCH",
           body: JSON.stringify({
             ...(nombre ? { nombre } : {}), ...(apellidos ? { apellidos } : {}),
-            rol: "socio", roles: ["socio"],
+            rol: papel, roles: [papel],
           }),
         });
       }

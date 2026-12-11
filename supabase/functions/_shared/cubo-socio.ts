@@ -102,16 +102,22 @@ export async function cuboAlHacerseSocio(opts: {
   const email = opts.email.trim().toLowerCase();
   if (!email) return null;
 
-  const rP = await rest("GET", `perfiles?select=id,roles&email=eq.${encodeURIComponent(email)}&limit=1`);
-  const perfil = Array.isArray(rP.datos) ? rP.datos[0] as { id: string; roles?: string[] | null } : null;
+  const rP = await rest("GET", `perfiles?select=id,rol,roles&email=eq.${encodeURIComponent(email)}&limit=1`);
+  const perfil = Array.isArray(rP.datos) ? rP.datos[0] as { id: string; rol?: string | null; roles?: string[] | null } : null;
   if (!perfil) return null;
 
   // 1 · Papel «socio» (sin tocar los demás) y el alta enlazada a su cuenta.
+  //     B1.3 (11-dic): socio-cuenta deja la cuenta en «pendiente» hasta el
+  //     pago; aquí, ya autorizado, «pendiente» se cambia por «socio».
   const roles = Array.isArray(perfil.roles) ? perfil.roles : [];
-  const rolAnadido = !roles.includes("socio");
+  const eraPendiente = perfil.rol === "pendiente" || roles.includes("pendiente");
+  const rolAnadido = !roles.includes("socio") || eraPendiente;
   if (!simular) {
     if (rolAnadido) {
-      const r = await rest("PATCH", `perfiles?id=eq.${perfil.id}`, { roles: [...roles, "socio"] }, { Prefer: "return=minimal" });
+      const nuevos = [...roles.filter((x) => x !== "pendiente" && x !== "socio"), "socio"];
+      const cambio: Record<string, unknown> = { roles: nuevos };
+      if (!perfil.rol || perfil.rol === "pendiente") cambio.rol = "socio";
+      const r = await rest("PATCH", `perfiles?id=eq.${perfil.id}`, cambio, { Prefer: "return=minimal" });
       if (!r.ok) console.error("cubo-socio: no se pudo añadir el papel socio:", r.datos);
     }
     await rest("PATCH", `altas_socio?id=eq.${encodeURIComponent(opts.altaSocioId)}&perfil_id=is.null`,
