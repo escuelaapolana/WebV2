@@ -89,9 +89,11 @@ case "$LISTA" in
   *) echo "❌ La copia no se puede abrir: algo ha fallado"; exit 1 ;;
 esac
 
-# Rotación
-ls -1t "$DEST"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
-ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
+# Rotación: 14 copias base y 6 completas. Se guardan los nombres retirados para
+# quitar los mismos de Drive más abajo.
+VIEJAS="$( { ls -1t "$DEST"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15
+             ls -1t "$DEST"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7; } || true)"
+while IFS= read -r v; do [ -n "$v" ] && rm -f "$v"; done <<< "$VIEJAS"
 
 # Copia fuera del Mac: a la carpeta privada de Google Drive (Drive para
 # escritorio, modo «transmitir»: se sube sola). Misma rotación que en local.
@@ -101,8 +103,12 @@ if [ -d "$NUBE" ]; then
   if cp "$OUT" "$NUBE/"; then
     EN_DRIVE=true
     echo "☁️  Copiada a Drive: $(basename "$OUT")"
-    ls -1t "$NUBE"/apolana_base_*.tar.gz.gpg 2>/dev/null | tail -n +15 | xargs -I{} rm -f {}
-    ls -1t "$NUBE"/apolana_completa_*.tar.gz.gpg 2>/dev/null | tail -n +7 | xargs -I{} rm -f {}
+    # Por nombre, sin listar la carpeta: lanzado por launchd, macOS deja escribir
+    # en Drive pero no hacer «ls», y con set -e el script se cortaba aquí sin
+    # apuntar la copia en la base (13-dic).
+    while IFS= read -r v; do
+      [ -n "$v" ] && { rm -f "$NUBE/$(basename "$v")" 2>/dev/null || true; }
+    done <<< "$VIEJAS"
   else
     echo "⚠️  No se pudo copiar a Drive (¿permiso de macOS?). La copia local sí está." >&2
   fi
