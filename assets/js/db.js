@@ -43,6 +43,34 @@
   };
 })();
 
+/* ============================================================
+   FICHA RESERVADA · DNI, salud y notas internas de la ficha
+   ------------------------------------------------------------
+   Esas cuatro casillas (dni, aviso_salud, observaciones y
+   contexto_entrenador) no se leen de «atletas»: la base solo las da por
+   atletas_reservado(), que mira el papel de quien pregunta (mig 569-570).
+   Por eso tampoco vale select('*') sobre «atletas».
+
+   Recibe las fichas ya leídas (con su id), les pone las cuatro casillas
+   y devuelve { error }. Si falla, la pantalla tiene que decirlo: enseñar
+   la nota vacía haría que alguien la guardara encima de la buena.
+   ============================================================ */
+window.APOLANA_RESERVADO = async function (sb, fichas) {
+  var por = {};
+  (fichas || []).forEach(function (a) { if (a && a.id) por[a.id] = a; });
+  var ids = Object.keys(por);
+  for (var i = 0; i < ids.length; i += 500) {
+    var r = await sb.rpc('atletas_reservado', { p_ids: ids.slice(i, i + 500) });
+    if (r.error) return { error: r.error };
+    (r.data || []).forEach(function (x) {
+      var a = por[x.id];
+      a.dni = x.dni; a.aviso_salud = x.aviso_salud;
+      a.observaciones = x.observaciones; a.contexto_entrenador = x.contexto_entrenador;
+    });
+  }
+  return { error: null };
+};
+
 (function () {
   var URL = "https://icaxokjsvhlreuwpyxeb.supabase.co";
   var KEY = "sb_publishable_ABwJ5L9azzN30mqKg6igxA_zq6pB3MH";

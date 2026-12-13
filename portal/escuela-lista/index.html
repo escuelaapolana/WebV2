@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="../../assets/css/pasar-lista.css?v=c64a2bb5">
 <script>window.APOLANA_BASE="../../";</script>
 <script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
-<script src="../../assets/js/db.js?v=421f991c" defer></script>
+<script src="../../assets/js/db.js?v=23b94e46" defer></script>
 <script src="../../assets/js/portal-auth.js?v=6d9f20a8"></script>
 <script src="../../assets/js/portal-tabbar.js?v=f353584b" defer></script>
 <script src="../../assets/js/panel-piezas.js?v=16c512a9" defer></script>
@@ -93,6 +93,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   var COLOR_GRUPO = { rojo:'#C8473B', azul:'#2F6FA8', verde:'#2E8B57' };
   var ORDEN_COLOR = { rojo:0, azul:1, verde:2 };
 
+  var SIN_SALUD = false;   // no se pudieron leer los avisos de salud
   var GRUPOS = [], NINOS = {}, EN_GRUPO = {}, ENTRENADOR = {}, sel = null, fecha = hoyISO(), ASIS = {}, AUS = {},
       cargado = false, CANCEL = {cancelado:false}, esAdmin = false, otrosGrupos = false;
 
@@ -204,7 +205,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     }
 
     /* Niños de esos grupos: atleta_grupos → atletas (sin las bajas). */
-    NINOS = {}; EN_GRUPO = {};
+    NINOS = {}; EN_GRUPO = {}; SIN_SALUD = false;
     var gids = GRUPOS.map(function(x){ return x.id; });
     if(gids.length){
       var rg = await sb.from('atleta_grupos').select('atleta_id,grupo_id').in('grupo_id', gids);
@@ -216,9 +217,14 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       /* En tandas, para no hacer una dirección enorme cuando se ven todos los grupos. */
       for(var i = 0; i < ids.length; i += 80){
         var ra2 = await sb.from('atletas')
-          .select('id,nombre,apellidos,fecha_nacimiento,estado,fecha_prueba_fin,telefono_tutor,nombre_tutor,escuela_dias,aviso_salud')
+          .select('id,nombre,apellidos,fecha_nacimiento,estado,fecha_prueba_fin,telefono_tutor,nombre_tutor,escuela_dias')
           .in('id', ids.slice(i, i+80));
-        if(!ra2.error) (ra2.data||[]).forEach(function(a){ if(a.estado !== 'baja') NINOS[a.id] = a; });
+        if(!ra2.error){
+          /* Si la salud no llega, la lista se pasa igual pero se avisa. */
+          var rv = await APOLANA_RESERVADO(sb, ra2.data);
+          if(rv.error) SIN_SALUD = true;
+          (ra2.data||[]).forEach(function(a){ if(a.estado !== 'baja') NINOS[a.id] = a; });
+        }
       }
     }
     /* ?g=<grupo>&f=<fecha>: viene de «Pasar lista» de la pantalla del entrenador. */
@@ -446,7 +452,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         (c.sin ? '<b>'+c.sin+'</b> sin marcar · '+c.si+' '+(c.si===1?'vino':'vinieron')+' · '+c.no+' no' : '<b>Todo marcado</b> · '+c.si+' '+(c.si===1?'vino':'vinieron')+' · '+c.no+' no')+
       '</div><button type="button" id="el-guardar">Guardar lista</button></div>';
 
-    wrap.innerHTML = cab + (lst.length ? '<p class="pl-nota">Cada marca se guarda al momento.</p>' : '') + resumen + bloque + pie;
+    wrap.innerHTML = cab + (SIN_SALUD ? '<p class="pl-nota" role="alert"><b>⚠︎ No se han podido cargar los avisos de salud.</b> Vuelve a abrir la pantalla.</p>' : '') + (lst.length ? '<p class="pl-nota">Cada marca se guarda al momento.</p>' : '') + resumen + bloque + pie;
     restaurarChips(scrollChips);
   }
   // La fila de grupos: dejar a la vista el elegido (o donde estaba, si solo se repinta).

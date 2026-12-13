@@ -30,7 +30,7 @@ window.apoTodas = async function (hacer) {
 };
 </script>
 <script src="../../assets/js/supabase.js?v=a02b231d" defer></script>
-<script src="../../assets/js/db.js?v=421f991c" defer></script>
+<script src="../../assets/js/db.js?v=23b94e46" defer></script>
 <!-- La escalera de categorías, sin `defer` a propósito: los bloques de
      abajo la usan y tienen que encontrarla ya puesta. -->
 <script src="../../assets/js/categorias.js?v=6e1ca5b3"></script>
@@ -1671,6 +1671,20 @@ APOLANA_ADMIN.listo(function (sb) {
   /* ---------- carga ----------
      Todo lo que no depende de nada sale a la vez: fichas, grupos y dinero.
      Los perfiles, en cuanto se sabe de quién son. */
+  /* La ficha entera de una persona. No vale select('*'): el DNI, la salud
+     y las notas internas van aparte (ver APOLANA_RESERVADO en db.js). */
+  var CAMPOS_FICHA = 'id,perfil_id,perfil_padre_id,nombre,apellidos,nombre_corto,fecha_nacimiento,categoria,licencia,' +
+    'pruebas_principales,pruebas_secundarias,perfil_velocista,pierna_ataque,pasos_entre_vallas,grupo_id,entrenador_id,' +
+    'dias_entreno,hace_gym,tiene_fisio,dia_fisio,estado,fecha_prueba_fin,contexto_atleta,created_at,updated_at,especialidades,' +
+    'sexo,email,telefono,nombre_tutor,email_tutor,telefono_tutor,importado_en,importacion_id,tipo_membresia,cuota_mensual,' +
+    'cuota_nota,cuota_fijada_por,cuota_fijada_en,permiso_imagen,permiso_imagen_ambitos,permiso_imagen_en,permiso_imagen_origen,' +
+    'provisional,origen,fecha_baja,anonimizado_en,numero_socio,secciones,cuota_importe,cuota_periodicidad,direccion,escuela_dias';
+  async function leerFicha(id) {
+    var r = await sb.from('atletas').select(CAMPOS_FICHA).eq('id', id).maybeSingle();
+    if (r.error || !r.data) return r;
+    var x = await APOLANA_RESERVADO(sb, [r.data]);
+    return x.error ? { data: null, error: x.error } : r;
+  }
   async function cargar() {
     var tb = $('pl-filas');
     tb.innerHTML = ADM.esqueleto(3);
@@ -1710,7 +1724,7 @@ APOLANA_ADMIN.listo(function (sb) {
     var f = new URLSearchParams(location.search).get('ficha');
     if (f && !document.body.dataset.fichaAbierta) {
       document.body.dataset.fichaAbierta = '1';
-      var reg = await sb.from('atletas').select('*').eq('id', f).maybeSingle();
+      var reg = await leerFicha(f);
       if (!reg.error && reg.data) abrir(reg.data);
     }
   }
@@ -2270,7 +2284,7 @@ APOLANA_ADMIN.listo(function (sb) {
     var ab = t.closest('[data-abrir]');
     if (ab) {
       e.preventDefault();
-      var rf = await sb.from('atletas').select('*').eq('id', ab.getAttribute('data-abrir')).maybeSingle();
+      var rf = await leerFicha(ab.getAttribute('data-abrir'));
       if (rf.error || !rf.data) { apoToast('No se pudo abrir esa ficha.', 'error'); return; }
       abrir(rf.data);
       return;
@@ -2490,7 +2504,8 @@ APOLANA_ADMIN.listo(function (sb) {
     }
     var fila = e.target.closest('.pl-fila[data-ed]');
     if (!fila) return;
-    var r = await sb.from('atletas').select('*').eq('id', fila.getAttribute('data-ed')).single();
+    var r = await leerFicha(fila.getAttribute('data-ed'));
+    if (!r.error && !r.data) r.error = { message: 'esa ficha ya no está' };
     if (r.error) { apoToast('No se pudo abrir la ficha: ' + humanoErr(r.error), 'error'); return; }
     abrir(r.data);
   });
