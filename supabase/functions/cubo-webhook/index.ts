@@ -207,7 +207,7 @@ async function patchEntreno(filtro: string, cambios: Record<string, unknown>) {
 
 async function getEntreno(id: string): Promise<Record<string, any> | null> {
   const r = await fetch(
-    `${SUPABASE_URL}/rest/v1/cuotas_entreno?select=id,atleta_id,nombre,apellidos,importe_cent,cancel_programado,stripe_subscription_id,suscripcion_estado,fin,periodicidad,metodo,origen,concepto,inicio&id=eq.${encodeURIComponent(id)}&limit=1`,
+    `${SUPABASE_URL}/rest/v1/cuotas_entreno?select=id,atleta_id,nombre,apellidos,importe_cent,cancel_programado,stripe_subscription_id,suscripcion_estado,fin,periodicidad,metodo,origen,concepto,inicio,cargo_inicial_cent,cargo_inicial_concepto&id=eq.${encodeURIComponent(id)}&limit=1`,
     { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } },
   );
   if (!r.ok) return null;

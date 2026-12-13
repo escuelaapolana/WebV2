@@ -292,11 +292,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const cuotaId = String((cuerpo.cuota_id ?? "")).trim();
 
   const filtro = cuotaId
-    ? `cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,atleta_id,ultimo_cobro,periodicidad,metodo,origen,concepto,inicio,fin,cancel_programado,suscripcion_estado,importe_cent,impago_avisado_en&id=eq.${encodeURIComponent(cuotaId)}`
-    : `cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,atleta_id,ultimo_cobro,periodicidad,metodo,origen,concepto,inicio,fin,cancel_programado,suscripcion_estado,importe_cent,impago_avisado_en&stripe_subscription_id=not.is.null&suscripcion_estado=neq.cancelada`;
+    ? `cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,atleta_id,ultimo_cobro,periodicidad,metodo,origen,concepto,inicio,cargo_inicial_cent,cargo_inicial_concepto,fin,cancel_programado,suscripcion_estado,importe_cent,impago_avisado_en&id=eq.${encodeURIComponent(cuotaId)}`
+    : `cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,atleta_id,ultimo_cobro,periodicidad,metodo,origen,concepto,inicio,cargo_inicial_cent,cargo_inicial_concepto,fin,cancel_programado,suscripcion_estado,importe_cent,impago_avisado_en&stripe_subscription_id=not.is.null&suscripcion_estado=neq.cancelada`;
   const rA = await rest(filtro);
   const cuotas: Array<{ id: string; nombre: string; apellidos: string; stripe_subscription_id: string; atleta_id: string | null; ultimo_cobro: string | null;
     periodicidad: string | null; metodo: string | null; origen: string | null; concepto: string | null; inicio: string | null;
+    cargo_inicial_cent: number | null; cargo_inicial_concepto: string | null;
     fin: string | null; cancel_programado: boolean | null; suscripcion_estado: string | null; importe_cent: number | null;
     impago_avisado_en?: string | null }> =
     Array.isArray(rA.datos) ? rA.datos : [];

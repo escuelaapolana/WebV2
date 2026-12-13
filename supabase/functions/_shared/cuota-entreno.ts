@@ -17,6 +17,8 @@ export type Cuota = {
   concepto?: string | null;
   inicio?: string | null;         // YYYY-MM-DD (día 1 del mes de inicio)
   fin?: string | null;            // YYYY-MM-DD (último día que cubre)
+  cargo_inicial_cent?: number | null;       // primer cargo suelto, antes de `inicio`
+  cargo_inicial_concepto?: string | null;   // «Cuota de entrenamiento · octubre-diciembre 2026»
 };
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
@@ -103,7 +105,21 @@ const ymdMadrid = (unix: number): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" })
     .format(new Date(unix * 1000));
 
+// ¿Esta factura es el PRIMER CARGO suelto? Solo si la cuota lo lleva y se cobró
+// antes de su inicio, con la misma regla que usa entreno-pagar para cobrarlo
+// (natación: un mes anterior; el resto: más de 49 h antes). Devuelve lo que paga,
+// o sea, el final de su concepto («octubre-diciembre 2026»).
+function periodoPrimerCargo(c: Cuota, desde: number): string | null {
+  if (!((Number(c.cargo_inicial_cent) || 0) >= 50) || !(desde > 0) || !inicioUnix(c.inicio)) return null;
+  const antes = esNatacion(c) ? ymdMadrid(desde).slice(0, 7) < String(c.inicio).slice(0, 7)
+    : cobroDiferido(c, desde * 1000) !== null;
+  if (!antes) return null;
+  return String(c.cargo_inicial_concepto ?? "").split(" · ").pop()!.trim() || null;
+}
+
 // Concepto, periodo y método de la fila que deja en `pagos` un cobro liquidado.
+// El concepto empieza SIEMPRE por el de la cuota: la pantalla Dinero
+// (dinero_movimientos) reconoce por ahí de qué cuota es cada cobro.
 // `inicioPeriodo` = inicio (unix) del periodo que paga la factura.
 export function cobroEnPagos(c: Cuota, inicioPeriodo: number): { concepto: string; periodo: string; metodo: "tarjeta" | "domiciliado" } {
   if (!esAsistente(c)) {
@@ -117,7 +133,10 @@ export function cobroEnPagos(c: Cuota, inicioPeriodo: number): { concepto: strin
   }
   const [y, m] = ymdMadrid(inicioPeriodo > 0 ? inicioPeriodo : Math.floor(Date.now() / 1000)).split("-").map(Number);
   let etq: string;
-  if (c.periodicidad === "mensual") {
+  const primero = periodoPrimerCargo(c, inicioPeriodo);
+  if (primero) {
+    etq = primero;   // no son «tres meses desde hoy»: es lo que se pactó (13-dic, Rubén)
+  } else if (c.periodicidad === "mensual") {
     etq = `${MESES[m - 1]} ${y}`;
   } else {
     const n = c.periodicidad === "anual" ? 12 : 3;

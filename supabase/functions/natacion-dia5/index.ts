@@ -12,10 +12,12 @@
 //     (_shared cancelAtExacto), para que el último cobro no se prorratee.
 // body {}                → solo calcula (antes / después), NO toca nada.
 // body { aplicar: true } → lo cambia en Stripe y en `cuotas_entreno`.
+// Con { entreno: true } hace lo mismo con las cuotas de ENTRENAMIENTO (Academia
+// y Velocidad) en vez de las de natación (13-dic-2026, Andrés: todos el día 5).
 // Se llama desde la base: select public.cron_llamar_edge('natacion-dia5', '{...}')
 // (cabecera x-cron-secret). Idempotente: si ya cobra el día 5, no la toca.
 //
-//   supabase functions deploy natacion-dia5 --no-verify-jwt --project-ref icaxokjsvhlreuwpyxeb
+//   supabase functions deploy natacion-dia5 --project-ref icaxokjsvhlreuwpyxeb
 // ============================================================
 
 import { cancelAtExacto, diaDeMes, finUnixDe, DIA_COBRO_NATACION } from "../_shared/cuota-entreno.ts";
@@ -71,7 +73,8 @@ Deno.serve(async (req: Request) => {
   // con aplicar, guarda el id y el próximo cobro (no toca Stripe).
   if (cuerpo.enlazar === true) {
     const rE = await rest("cuotas_entreno?select=id,nombre,apellidos,stripe_customer_id" +
-      "&origen=eq.natacion&suscripcion_estado=eq.activa&stripe_subscription_id=is.null&stripe_customer_id=not.is.null");
+      (cuerpo.entreno === true ? "&concepto=ilike.Cuota%20de%20entrenamiento*&or=(origen.is.null,origen.eq.asistente)" : "&origen=eq.natacion") +
+      "&suscripcion_estado=eq.activa&stripe_subscription_id=is.null&stripe_customer_id=not.is.null");
     const filas: any[] = [];
     for (const c of (Array.isArray(rE.datos) ? rE.datos : [])) {
       const quien = `${c.nombre ?? ""} ${c.apellidos ?? ""}`.trim();
@@ -184,7 +187,8 @@ Deno.serve(async (req: Request) => {
   }
 
   const rA = await rest("cuotas_entreno?select=id,nombre,apellidos,stripe_subscription_id,fin,periodicidad,suscripcion_estado" +
-    "&origen=eq.natacion&stripe_subscription_id=not.is.null&suscripcion_estado=in.(activa,en_camino)");
+    (cuerpo.entreno === true ? "&concepto=ilike.Cuota%20de%20entrenamiento*&periodicidad=eq.trimestral&or=(origen.is.null,origen.eq.asistente)" : "&origen=eq.natacion") +
+    "&stripe_subscription_id=not.is.null&suscripcion_estado=in.(activa,en_camino)");
   const cuotas: any[] = Array.isArray(rA.datos) ? rA.datos : [];
   const ahora = Math.floor(Date.now() / 1000);
   const salida: any[] = [];
