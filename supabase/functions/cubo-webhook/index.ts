@@ -548,12 +548,16 @@ async function manejarEntreno(tipo: string, objeto: Record<string, any>, livemod
     case "invoice.paid":
     case "invoice.payment_succeeded": {
       const finPeriodo = finDePeriodo(objeto);
+      // La suscripción de la factura viene en `subscription` o, en las versiones
+      // nuevas de Stripe, en `parent.subscription_details`: se usa subEvento, que
+      // mira las dos, y si no viene NO se escribe. Antes se guardaba un null y se
+      // perdía el enlace de la cuota con cada cobro (13-dic, 18 cuotas).
       // Factura de 0 € (arranque de una cuota con mes de inicio futuro, mig 380):
       // no es un cobro → ni «último cobro» ni fila en `pagos`.
       if (!(Number(objeto.amount_paid ?? 0) > 0)) {
         await patchEntreno(`id=eq.${encodeURIComponent(cuotaId)}`, {
           stripe_customer_id: idDe(objeto.customer),
-          stripe_subscription_id: idDe(objeto.subscription),
+          ...(subEvento ? { stripe_subscription_id: subEvento } : {}),
           ...(aFecha(finPeriodo) ? { proximo_cobro: aFecha(finPeriodo) } : {}),
         });
         break;
@@ -561,7 +565,7 @@ async function manejarEntreno(tipo: string, objeto: Record<string, any>, livemod
       await patchEntreno(`id=eq.${encodeURIComponent(cuotaId)}`, {
         suscripcion_estado: "activa",
         stripe_customer_id: idDe(objeto.customer),
-        stripe_subscription_id: idDe(objeto.subscription),
+        ...(subEvento ? { stripe_subscription_id: subEvento } : {}),
         ultimo_cobro: aFecha(objeto.status_transitions?.paid_at) ?? new Date().toISOString(),
         proximo_cobro: aFecha(finPeriodo),
       });
