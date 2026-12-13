@@ -176,7 +176,7 @@
   /* Las RPC de lectura (STABLE en la base) que usan el portal y el panel. La
      MISMA lista va en la migración 421 (ver_como_leer). Una RPC que no esté
      aquí se trata como «escribe» y no se ejecuta. */
-  var LECTURA_COMO = ['apo_faltas_avisadas', 'atleta_pide_bienestar', 'atletas_sin_etiqueta', 'atletas_sin_etiqueta_cuantos',
+  var LECTURA_COMO = ['apo_faltas_avisadas', 'atleta_pide_bienestar', 'atletas_reservado', 'atletas_sin_etiqueta', 'atletas_sin_etiqueta_cuantos',
     'biblioteca_usos', 'buscador_personas_resumen', 'calendario_club', 'cobro_asistente_datos',
     'cobro_asistente_personas', 'comunicacion_resumen', 'conf_lista', 'conf_resumen',
     'contacto_familia_atleta', 'cubo_es_gestor', 'cubo_mis_ausencias', 'dia_cancelado',
@@ -195,7 +195,7 @@
   /* De esas, las que dependen de QUIÉN pregunta. Sin la migración 421 no se
      pueden pedir como la persona: salen como «no se puede ver» (enseñar las
      del admin como si fueran suyas sería mentir). */
-  var QUIEN_COMO = ['cubo_es_gestor', 'cubo_mis_ausencias', 'dinero_bandeja', 'dinero_quien_soy', 'es_responsable_liga',
+  var QUIEN_COMO = ['atletas_reservado', 'cubo_es_gestor', 'cubo_mis_ausencias', 'dinero_bandeja', 'dinero_quien_soy', 'es_responsable_liga',
     'mi_cuota_entreno', 'mis_avisos', 'mis_mundos', 'mis_papeles', 'mis_secciones_responsable',
     'mis_solicitudes_sin_contestar', 'natacion_cuotas_puede', 'natacion_espera_mias', 'natacion_master_estado',
     'natacion_master_disponibles', 'natacion_mis_plazas', 'papeles_pendientes', 'soy_gestor_natacion',

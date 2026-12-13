@@ -20,6 +20,7 @@ Web pública + portal/app del **Club Atletismo Apolana** (Alicante). Sitio
 - Clave pública del front (REST/functions sin sesión): `sb_publishable_ABwJ5L9azzN30mqKg6igxA_zq6pB3MH`. **Nunca** poner claves secretas (sk_*, service_role) en el repo — van solo en secretos de Supabase, las mete Andrés.
 - RLS activada en las tablas sensibles; hay funciones de permiso (`es_admin()`, `es_staff()`, `mis_atletas()`, `veo_bateria()`…).
 - **Desde la mig 386 (15-oct-2026) las funciones nuevas NO quedan abiertas a `anon`**: por defecto solo `authenticated` y `service_role`. Una RPC para visitantes sin sesión necesita su `grant execute on function … to anon` explícito. En políticas RLS, las funciones sin argumentos van SIEMPRE envueltas: `(select es_admin())`, `(select auth.uid())` (mig 387, ~15× más rápido).
+- **`atletas` da SELECT por columnas (mig 570, 13-dic-2026):** nada de `select('*')`; `dni`, `aviso_salud`, `observaciones` y `contexto_entrenador` salen solo de `atletas_reservado(ids)` (en el front, `APOLANA_RESERVADO(sb, fichas)` de `db.js`), que decide según el papel. Una columna nueva necesita `grant select (col) on public.atletas to authenticated` en su misma migración.
 
 ## Estructura
 - `admin/` — panel de gestión (usa `APOLANA_ADMIN.listo(sb)`).
