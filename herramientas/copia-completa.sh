@@ -60,12 +60,29 @@ PGPASSWORD="$PW" "$PGDUMP" "${CON[@]}" -n storage --data-only --no-owner \
 if [ "$TIPO" = "completa" ]; then
   echo "3/3 Ficheros de Storage…"
   mkdir -p "$W/storage"
-  for b in $(supabase storage ls ss:/// --experimental --project-ref icaxokjsvhlreuwpyxeb 2>/dev/null \
-             | python3 -c "import sys,json;[print(p.rstrip('/')) for p in json.load(sys.stdin)['paths']]"); do
+  # La lista sale de la base, no de «supabase storage ls»: esa orden contesta en
+  # JSON o en texto según quién la lance, y desde launchd la copia salía SIN
+  # ficheros y con un ✅ (13-dic).
+  PGPASSWORD="$PW" /opt/homebrew/opt/libpq/bin/psql "${CON[@]}" -AtX -v ON_ERROR_STOP=1 -c \
+    "select bucket_id||'/'||name from storage.objects order by 1" > "$TMP/esperados.txt"
+  for b in $(cut -d/ -f1 "$TMP/esperados.txt" | sort -u); do
     mkdir -p "$W/storage/$b"
     supabase storage cp -r "ss:///$b" "$W/storage/$b" --experimental \
-      --project-ref icaxokjsvhlreuwpyxeb >/dev/null 2>&1 || echo "   ⚠️  no se pudo copiar el bucket $b"
+      --project-ref icaxokjsvhlreuwpyxeb >/dev/null 2>"$TMP/error.txt" \
+      || { echo "   ⚠️  no se pudo copiar el bucket $b"; tail -3 "$TMP/error.txt"; }
   done
+  # Comprobación fichero a fichero: una copia a medias no cuenta como completa.
+  # Sin fichero final, la tarea lo vuelve a intentar a la hora siguiente.
+  TOTAL=0; FALTAN=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    TOTAL=$((TOTAL+1))
+    [ -e "$W/storage/${f%%/*}/$f" ] || { FALTAN=$((FALTAN+1)); [ "$FALTAN" -le 5 ] && echo "   falta: $f"; }
+  done < "$TMP/esperados.txt"
+  if [ "$TOTAL" -eq 0 ] || [ "$FALTAN" -gt 0 ]; then
+    echo "❌ Copia completa NO hecha: faltan $FALTAN de $TOTAL ficheros."; exit 1
+  fi
+  echo "   $TOTAL ficheros, todos copiados."
 else
   echo "3/3 (ficheros de Storage: solo con --ficheros)"
 fi
