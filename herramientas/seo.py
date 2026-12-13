@@ -132,7 +132,7 @@ FOTOS = {
     "noticias/":                    "assets/img/noticia.jpg",
     "noticias/articulo/":           "assets/img/noticia.jpg",
     "galeria/":                     "assets/img/galeria-1.jpg",
-    "academia/":                    "assets/img/competicion-andres.jpg",
+    "academia/":                    "assets/img/ac98/compartir-academia-ac98.jpg",
     "prueba/":                      "assets/img/hero.jpg",
 }
 FOTO_POR_DEFECTO = "assets/img/hero.jpg"
@@ -151,7 +151,7 @@ KEYWORDS = {
     "cross-escolar/":               "cross escolar Alicante, cross escolar municipal Alicante, carrera cross niños Alicante, deporte escolar Alicante, cross Monte Tossal, campo a través escolar Alicante",
     "entrenar/":                    "entrenamiento de atletismo Alicante, running Alicante, natación Alicante, triatlón Alicante, montaña Alicante, atletismo adultos Alicante, club deportivo Alicante",
     "competicion/":                 "atletismo en pista Alicante, atletismo de competición Alicante, velocidad, vallas, medio fondo, fondo, saltos, lanzamientos, atletismo federado Alicante",
-    "academia/":                    "academia de velocidad Alicante, alto rendimiento atletismo, velocistas Alicante, entrenamiento de velocidad, Academia AC98, atletismo de competición Alicante",
+    "academia/":                    "academia de atletismo Alicante, alto rendimiento atletismo, Academia AC98, AC98, entrenamiento de velocidad Alicante, vallas, saltos, atletismo de competición Alicante",
     "running/":                     "running Alicante, grupos de running Alicante, correr en Alicante, entrenamiento de carrera, trail Alicante, preparación carreras populares",
     "natacion/":                    "natación Alicante, natación adultos Alicante, nadar en Alicante, clases de natación adultos, entrenamiento de natación",
     "montana/":                     "senderismo Alicante, trail Alicante, montaña Alicante, rutas de montaña Alicante, trail running Alicante, FEMECV",
@@ -190,7 +190,7 @@ KEYWORDS = {
 # misma <meta name="description"> de la pagina.
 OG_DESC = {
     "prueba/":   "Pídenos tus 4 días de prueba gratis: te asignamos grupo, entrenas cuatro días y decides. Sin papeleos ni compromiso.",
-    "academia/": "La academia de alto rendimiento del Club Apolana. Se entra por selección y por marcas. Máximo 12 atletas.",
+    "academia/": "La academia de atletismo de alto rendimiento del Club Apolana. Programa individualizado y acceso por selección. Máximo 12 atletas.",
 }
 
 # Paginas a las que NO se les pone la etiqueta canonica ESTATICA porque su
