@@ -1,4 +1,10 @@
 /* Service worker del Club Atletismo Apolana.
+   · PÁGINAS PÚBLICAS (todo lo que no es portal/ ni admin/): "red primero". Se
+     piden siempre a internet y la copia guardada solo sale sin conexión o si la
+     red no contesta en unos segundos. Así quien vuelve a la web ve lo último a la
+     primera (13-dic-2026: la página nueva de la Academia salía vieja).
+   · APP Y PANEL (portal/ y admin/) y los archivos de todas las páginas (JS, CSS,
+     fuentes, fotos): como sigue.
    Estrategia "caché primero" (modelo app-shell): el esqueleto de la app —páginas,
    JS, CSS, fuentes— se sirve AL INSTANTE desde la caché del móvil y se revalida
    por detrás para la próxima vez. Así la app abre rápido sin esperar a descargar
@@ -9,6 +15,37 @@
      assets/js/db.js): al pulsarlo se limpia la caché y se recarga, trayendo lo
      último. `version.txt` se pide SIEMPRE a la red para que ese aviso funcione. */
 const CACHE = 'apolana-v99';
+const ESPERA_RED = 4000;   // ms que se espera a la red si ya hay copia guardada
+
+/* ¿Es abrir una página de la web pública (no de la app ni del panel)? */
+function esPaginaPublica(req, url) {
+  if (req.mode !== 'navigate') return false;
+  const raiz = new URL(self.registration.scope).pathname;
+  const ruta = url.pathname.indexOf(raiz) === 0 ? url.pathname.slice(raiz.length) : url.pathname;
+  return !/^(portal|admin)(\/|$)/.test(ruta);
+}
+
+async function redPrimero(req) {
+  const cache = await caches.open(CACHE);
+  const red = fetch(req, { cache: 'no-cache' }).then(function (fresh) {
+    if (fresh && fresh.ok && fresh.type === 'basic') { cache.put(req, fresh.clone()); }
+    return fresh;
+  }).catch(function () { return null; });
+
+  const guardada = await cache.match(req);
+  if (guardada) {
+    const fresh = await Promise.race([
+      red, new Promise(function (ok) { setTimeout(function () { ok(null); }, ESPERA_RED); })
+    ]);
+    return fresh && fresh.status < 500 ? fresh : guardada;
+  }
+
+  const fresh = await red;
+  if (fresh) return fresh;
+  // Sin red y sin copia de esta página: el portal como último recurso.
+  const home = await cache.match(self.registration.scope + 'portal/');
+  return home || new Response('', { status: 504, statusText: 'sin conexion' });
+}
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 
@@ -32,6 +69,8 @@ self.addEventListener('fetch', function (e) {
     e.respondWith(fetch(req).catch(function () { return new Response('', { status: 504 }); }));
     return;
   }
+
+  if (esPaginaPublica(req, url)) { e.respondWith(redPrimero(req)); return; }
 
   /* CACHÉ PRIMERO + revalidación en segundo plano (stale-while-revalidate). */
   e.respondWith((async function () {
