@@ -37,6 +37,10 @@ Opciones:
                      para que no compita con atletismoapolana.com. El dia del
                      cambio hay que pasar esta opcion; si se olvida, Google no
                      indexara la web nueva.
+    --solo-mapa      solo rehace sitemap.xml, con la fecha en que cambio de
+                     verdad cada pagina. Usarlo DESPUES del commit al publicar
+                     cambios grandes en una pagina:
+                     python3 herramientas/seo.py --base https://atletismoapolana.com/ --solo-mapa
 
 El programa NO toca el texto visible de ninguna pagina: solo escribe dentro
 de un bloque marcado en la cabecera <head>, entre los comentarios
@@ -49,6 +53,7 @@ import html
 import os
 import re
 import sys
+import subprocess
 from datetime import date
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -622,10 +627,42 @@ def sellar_datos(base):
     print("  %d fichas de datos (schema.org) selladas" % tocados)
 
 
+def _contenido(s):
+    """La pagina sin lo que cambia por motivos tecnicos: los numeros de version
+    (?v=...), los scripts, los estilos y los comentarios."""
+    s = re.sub(r"(?is)<(script|style)\b.*?</\1>", "", s)
+    s = re.sub(r"(?s)<!--.*?-->", "", s)
+    s = re.sub(r"\?v=[\w.\-]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def ultimo_cambio(archivo):
+    """Dia en que cambio de verdad el contenido de la pagina, segun git. No vale
+    la fecha del ultimo commit: un cambio tecnico toca todas a la vez y parecerian
+    todas nuevas. Solo mira lo ya guardado en git: generar el mapa DESPUES del
+    commit de la pagina. Sin git o sin historial, la fecha de hoy."""
+    def git(*a):
+        return subprocess.run(("git", "-C", RAIZ) + a, capture_output=True,
+                              text=True, encoding="utf-8", check=True).stdout
+    try:
+        commits = [l.split() for l in git("log", "--format=%H %cs", "--", archivo).splitlines()]
+        dia, actual = commits[0][1], _contenido(git("show", "HEAD:" + archivo))
+        for anterior in commits[1:]:
+            try:
+                igual = _contenido(git("show", anterior[0] + ":" + archivo)) == actual
+            except subprocess.CalledProcessError:
+                igual = False          # en ese commit la pagina no existia
+            if not igual:
+                break
+            dia = anterior[1]
+        return dia
+    except (OSError, IndexError, subprocess.CalledProcessError):
+        return date.today().isoformat()
+
+
 def sitemap(base):
-    hoy = date.today().isoformat()
     filas = []
-    for _archivo, ruta_publica, prio, en_sitemap in PAGINAS:
+    for archivo, ruta_publica, prio, en_sitemap in PAGINAS:
         if not en_sitemap:
             continue
         if ruta_publica in NOINDEX:
@@ -635,7 +672,7 @@ def sitemap(base):
             "    <loc>%s%s</loc>\n"
             "    <lastmod>%s</lastmod>\n"
             "    <priority>%s</priority>\n"
-            "  </url>" % (html.escape(base, quote=True), html.escape(ruta_publica, quote=True), hoy, prio)
+            "  </url>" % (html.escape(base, quote=True), html.escape(ruta_publica, quote=True), ultimo_cambio(archivo), prio)
         )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -679,9 +716,14 @@ def main():
     ap.add_argument("--base", default=BASE_HOY)
     ap.add_argument("--canonical", action="store_true")
     ap.add_argument("--indexable", action="store_true")
+    ap.add_argument("--solo-mapa", action="store_true",
+                    help="solo rehace sitemap.xml, sin tocar ninguna pagina")
     args = ap.parse_args()
     base = args.base if args.base.endswith("/") else args.base + "/"
     print("Direccion base:", base)
+    if args.solo_mapa:
+        sitemap(base)
+        return
     print("Google puede indexar:", "SI" if args.indexable else "NO (web en pruebas)")
     sellar(base, args.canonical, args.indexable)
     sellar_datos(base)
