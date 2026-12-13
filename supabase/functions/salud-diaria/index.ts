@@ -29,7 +29,8 @@
 //   STRIPE_SECRET_KEY_APOLANA
 //
 // DESPLIEGUE:
-//   supabase functions deploy salud-diaria --no-verify-jwt --project-ref icaxokjsvhlreuwpyxeb
+//   supabase functions deploy salud-diaria --project-ref icaxokjsvhlreuwpyxeb
+//   (verify_jwt = false lo fija supabase/config.toml)
 // ============================================================
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -103,6 +104,21 @@ async function comprobarBase(): Promise<{ fallos: Fallo[]; notas: string[]; comp
 // Las hace el Mac de Andrés y las apunta en copias_registro. Si la última tiene
 // más de 48 h (Mac apagado, tarea rota, sin conexión) o no llegó a Drive, aviso.
 const DONDE_COPIAS = "Copias de seguridad (Mac de Andrés → Drive del club)";
+// La copia COMPLETA (base + ficheros: DNI, documentos, fotos) toca cada 6 días y
+// se mira aparte: las diarias, que son solo la base, tapaban que faltara.
+const DIAS_COMPLETA = 9;
+type Copia = { cuando: string; en_drive: boolean; bytes: number | null };
+function valorarCompleta(c: Copia | null, ahora: number): { fallo: Fallo | null; nota: string } {
+  if (!c) return { nota: "Última copia completa: ninguna.", fallo: { clave: "copias:completa", titulo: "No consta ninguna copia completa (con los ficheros)",
+    donde: DONDE_COPIAS, detalle: "Ver ~/Proyectos/Apolana-backups/registro/copia-completa.log en el Mac" } };
+  const dias = (ahora - new Date(c.cuando).getTime()) / 86400000;
+  const nota = `Última copia completa: hace ${Math.floor(dias)} día(s), ${Math.round((c.bytes || 0) / 1048576)} MB${c.en_drive ? ", en Drive" : ""}.`;
+  if (dias > DIAS_COMPLETA) return { nota, fallo: { clave: "copias:completa", titulo: `La última copia completa (con los ficheros) es de hace ${Math.floor(dias)} días`,
+    donde: DONDE_COPIAS, detalle: `Última: ${c.cuando}. Toca cada 6 días. Las diarias guardan los datos, pero no los DNI, documentos ni fotos. Ver ~/Proyectos/Apolana-backups/registro/copia-completa.log en el Mac` } };
+  if (!c.en_drive) return { nota, fallo: { clave: "copias:completa-drive", titulo: "La última copia completa no ha llegado a Drive",
+    donde: DONDE_COPIAS, detalle: `Está solo en el Mac (${c.cuando}). ¿Drive para escritorio cerrado o sin permiso?` } };
+  return { nota, fallo: null };
+}
 async function comprobarCopias(): Promise<{ fallos: Fallo[]; notas: string[] }> {
   try {
     const r = await rest("copias_registro?select=cuando,tipo,en_drive,bytes&order=cuando.desc&limit=1");
@@ -116,7 +132,14 @@ async function comprobarCopias(): Promise<{ fallos: Fallo[]; notas: string[] }> 
       donde: DONDE_COPIAS, detalle: `Última: ${u.cuando} (${u.tipo}). ¿Mac apagado o la tarea de las 3:30 falla? Ver ~/Proyectos/Apolana-backups/registro/` });
     else if (!u.en_drive) fallos.push({ clave: "copias:drive", titulo: "La última copia de seguridad no ha llegado a Drive",
       donde: DONDE_COPIAS, detalle: `Está solo en el Mac (${u.cuando}). ¿Drive para escritorio cerrado o sin permiso?` });
-    return { fallos, notas: [`Última copia: ${u.tipo}, hace ${Math.round(horas)} h, ${Math.round((u.bytes || 0) / 1048576)} MB${u.en_drive ? ", en Drive" : ""}.`] };
+    const notas: string[] = [];
+    const rC = await rest("copias_registro?select=cuando,en_drive,bytes&tipo=eq.completa&order=cuando.desc&limit=1");
+    if (rC.ok && Array.isArray(rC.datos)) {
+      const v = valorarCompleta(rC.datos[0] ?? null, Date.now());
+      notas.push(v.nota);
+      if (v.fallo) fallos.push(v.fallo);
+    } else notas.push(`No se ha podido mirar la última copia completa (HTTP ${rC.estado}).`);
+    return { fallos, notas: [`Última copia: ${u.tipo}, hace ${Math.round(horas)} h, ${Math.round((u.bytes || 0) / 1048576)} MB${u.en_drive ? ", en Drive" : ""}.`, ...notas] };
   } catch (e) {
     return { fallos: [], notas: [`Copias: no comprobado (${String((e as Error)?.message ?? e).slice(0, 100)}).`] };
   }

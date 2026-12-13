@@ -45,6 +45,10 @@ if [ "${2:-${1:-}}" = "--si-toca" ] || [ "${1:-}" = "--si-toca" ]; then
   if [ -n "$(find "$DEST" -maxdepth 1 -name "apolana_${TIPO}_*.tar.gz.gpg" -mmin -"$LIMITE_MIN" 2>/dev/null | head -1)" ]; then
     exit 0
   fi
+  # Si la completa acaba de fallar, se espera 12 h: cada intento descarga ~190 MB.
+  if [ "$TIPO" = completa ] && [ -n "$(find "$DEST/registro/completa-fallo.sello" -mmin -720 2>/dev/null)" ]; then
+    exit 0
+  fi
   echo "— $(date '+%d/%m %H:%M') · toca copia $TIPO"
 fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -72,7 +76,7 @@ if [ "$TIPO" = "completa" ]; then
       || { echo "   ⚠️  no se pudo copiar el bucket $b"; tail -3 "$TMP/error.txt"; }
   done
   # Comprobación fichero a fichero: una copia a medias no cuenta como completa.
-  # Sin fichero final, la tarea lo vuelve a intentar a la hora siguiente.
+  # Sin fichero final, la tarea lo vuelve a intentar a las 12 h.
   TOTAL=0; FALTAN=0
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -80,7 +84,8 @@ if [ "$TIPO" = "completa" ]; then
     [ -e "$W/storage/${f%%/*}/$f" ] || { FALTAN=$((FALTAN+1)); [ "$FALTAN" -le 5 ] && echo "   falta: $f"; }
   done < "$TMP/esperados.txt"
   if [ "$TOTAL" -eq 0 ] || [ "$FALTAN" -gt 0 ]; then
-    echo "❌ Copia completa NO hecha: faltan $FALTAN de $TOTAL ficheros."; exit 1
+    echo "❌ Copia completa NO hecha: faltan $FALTAN de $TOTAL ficheros. Se reintenta en 12 h."
+    mkdir -p "$DEST/registro"; touch "$DEST/registro/completa-fallo.sello"; exit 1
   fi
   echo "   $TOTAL ficheros, todos copiados."
 else
