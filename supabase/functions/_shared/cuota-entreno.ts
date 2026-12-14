@@ -166,7 +166,13 @@ export function textosCuota(c: Cuota, ahoraMs = Date.now()) {
   const repite = c.periodicidad === "mensual" ? "cada mes" : c.periodicidad === "anual" ? "cada año" : "cada 3 meses";
   const diferido = cobroDiferido(c, ahoraMs);
   const verbo = tarjeta ? "pagar" : "domiciliar";
-  const primero = diferido
+  // Con primer cargo suelto hay que decirlo: se cobra al domiciliar (14-dic, Lauren).
+  const cargo = Number(c.cargo_inicial_cent) || 0;
+  const eurT = (cent: number) => `${(cent / 100).toFixed(2).replace(".", ",").replace(",00", "")} €`;
+  const que = String(c.cargo_inicial_concepto ?? "").split(" · ").pop()!.trim();
+  const primero = diferido && cargo >= 50
+    ? `Al ${verbo} se cobran ${eurT(cargo)}${que ? `: ${que}` : ""}. La cuota completa empieza el ${fechaLarga(c.inicio)} y se repite ${repite} en esa misma fecha.`
+    : diferido
     ? `El primer cobro será el ${fechaLarga(c.inicio)}; después, ${repite} en esa misma fecha.`
     : `El primer cobro se hace al ${verbo} y después ${repite} en esa misma fecha.`;
   const fin = c.fin ? `Se para sola el ${fechaLarga(c.fin)}: después no se cobra nada más.` : "";

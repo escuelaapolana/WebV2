@@ -341,9 +341,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const cuotaId = String(cuerpo.cuota_id ?? "").trim();
   if (!cuotaId) return responder({ error: "falta_cuota" }, 400, origen);
 
-  const rC = await consulta(`cuotas_entreno?select=nombre,apellidos,email,importe_cent,token,suscripcion_estado,periodicidad,concepto,metodo,inicio,fin,origen,cobro_abierto,cargo_inicial_cent&id=eq.${encodeURIComponent(cuotaId)}&limit=1`);
+  const rC = await consulta(`cuotas_entreno?select=nombre,apellidos,email,importe_cent,token,suscripcion_estado,periodicidad,concepto,metodo,inicio,fin,origen,cobro_abierto,cargo_inicial_cent,cargo_inicial_concepto&id=eq.${encodeURIComponent(cuotaId)}&limit=1`);
   const c = Array.isArray(rC.datos) ? rC.datos[0] as { nombre: string; apellidos: string | null; email: string; importe_cent: number; token: string; suscripcion_estado: string | null; periodicidad: string | null; concepto: string | null;
-    metodo: string | null; inicio: string | null; fin: string | null; origen: string | null; cobro_abierto: boolean | null; cargo_inicial_cent: number | null } : null;
+    metodo: string | null; inicio: string | null; fin: string | null; origen: string | null; cobro_abierto: boolean | null; cargo_inicial_cent: number | null; cargo_inicial_concepto: string | null } : null;
   if (!c) return responder({ ok: false, motivo: "no-existe" }, 200, origen);
   // Ya domiciliada (o con el mandato firmado y el 1er adeudo en camino, mig 311):
   // no se manda el enlace, que abriría otra suscripción y cobraría dos veces.
