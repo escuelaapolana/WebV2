@@ -287,7 +287,7 @@
      exactamente lo que hace la base (mira coalesce(rol_activo, rol)). */
   function comoLocal(fn, c) {
     var rol = c.rolActivo;
-    if (fn === 'mi_perfil_id') return comoRes(c.id);
+    if (fn === 'mi_perfil_id') return comoRes(c.activo ? c.id : null);
     if (fn === 'es_admin') return comoRes(c.activo && rol === 'admin');
     if (fn === 'es_staff') return comoRes(c.activo && ['admin', 'coordinador', 'entrenador', 'tesoreria', 'contabilidad', 'junta'].indexOf(rol) !== -1);
     if (fn === 'es_escuela') return comoRes(c.activo && rol === 'escuela');
