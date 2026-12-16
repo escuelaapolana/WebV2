@@ -1730,6 +1730,10 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     'bb5d15ee-f96e-44ee-9b4f-86b60ca466c6'   // Velocidad (grupo de Cristian)
   ];
   function modoSimple(){ return !!(at && GRUPOS_SIMPLE.indexOf(at.grupo_id) !== -1); }
+  /* RPE metabólico y muscular (migración 579, 16-dic-2026): además del RPE de
+     siempre, Academia separa de dónde viene el cansancio (pulmones o piernas).
+     Solo Academia de momento; se amplía cambiando esta comprobación. */
+  function pideRpeDoble(){ return !!(at && at.grupo_id === GRUPO_ACADEMIA); }
   /* El cuadro «Apunta tus marcas» es SOLO Academia: escriben sus tiempos por
      serie. Velocidad (Cristian) solo ve el entreno, marca bloques y pone RPE
      — sin cuadro de marcas. */
@@ -3592,7 +3596,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
          eso, si falla, se reintenta con las columnas de siempre. Así lo apuntado
          se sigue viendo esté o no aplicada la migración. */
       var COLS_BASE='id,sesion_id,sensacion_general,rpe,tiempos_reales,como_me_siento,molestias,notas_atleta,horas_sueno,peso_kg,estado,series_hechas,series_previstas,motivo_no_hecho,nota_no_hecho,corregido_en,corregido_veces';
-      var COLS_NUEVAS=COLS_BASE+',estado_manual,completado_pct,molestia_sesion,molestia_localizacion,superficie,momento,duracion_min,marcas_texto,tramos_atleta';
+      var COLS_NUEVAS=COLS_BASE+',estado_manual,completado_pct,molestia_sesion,molestia_localizacion,superficie,momento,duracion_min,marcas_texto,tramos_atleta'+(pideRpeDoble()?',rpe_metabolico,rpe_muscular':'');
       var rg=await sb.from('registros_sesion').select(COLS_NUEVAS)
         .eq('atleta_id',at.id).in('sesion_id',ids);
       if(rg.error){
@@ -3931,6 +3935,13 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       /* 2 · Esfuerzo (RPE), escala del club 0-10. SIEMPRE a la vista. */
       '<div class="escala-tit"><b>Esfuerzo (RPE)</b><span>0 descanso · 3 moderado · 5 duro · 7 muy duro · 10 máximo</span></div>'+
       escala('fb-rpe', reg&&reg.rpe, 0)+
+      /* 2b · Academia: de dónde viene el cansancio. Opcional. */
+      (pideRpeDoble() ?
+        '<div class="escala-tit"><b>Fatiga metabólica</b><span>ahogo, pulmones · 0 nada · 10 máxima</span></div>'+
+        escala('fb-rpe-meta', reg&&reg.rpe_metabolico, 0)+
+        '<div class="escala-tit"><b>Fatiga muscular</b><span>piernas, músculo · 0 nada · 10 máxima</span></div>'+
+        escala('fb-rpe-musc', reg&&reg.rpe_muscular, 0)
+      : '')+
       /* 3 · Molestia de ESTA sesión, 0-10: una línea que se despliega. */
       '<details class="fb-sub fb-sub-mol"'+(hayMol?' open':'')+'>'+
         '<summary><span class="fb-sub-tit">¿Alguna molestia?</span><span class="fb-sub-res">'+esc(resMol)+'</span>'+FL_SUB+'</summary>'+
@@ -4873,6 +4884,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
           if(reg.estado==='no_hecho') sensa.push('No lo hizo');
           else if(reg.estado==='a_medias') sensa.push('A medias'+(reg.series_previstas>0?' ('+reg.series_hechas+' de '+reg.series_previstas+' series)':''));
           if(reg.rpe!=null) sensa.push('Esfuerzo '+reg.rpe+'/10 · '+palabraDe(PALABRA_RPE, reg.rpe));
+          if(reg.rpe_metabolico!=null) sensa.push('Fatiga metabólica '+reg.rpe_metabolico+'/10');
+          if(reg.rpe_muscular!=null) sensa.push('Fatiga muscular '+reg.rpe_muscular+'/10');
           if(reg.sensacion_general!=null) sensa.push('Sensación '+reg.sensacion_general+'/10 · '+palabraDe(PALABRA_SENSA, reg.sensacion_general));
           if(reg.horas_sueno!=null) sensa.push(String(reg.horas_sueno).replace('.',',')+' h de sueño');
           if(reg.peso_kg!=null) sensa.push(String(reg.peso_kg).replace('.',',')+' kg');
@@ -5998,6 +6011,10 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       motivo_no_hecho: motivo,
       nota_no_hecho: null
     };
+    if(pideRpeDoble()){
+      payload.rpe_metabolico = clampInt(val('.fb-rpe-meta'),0,10);
+      payload.rpe_muscular   = clampInt(val('.fb-rpe-musc'),0,10);
+    }
     var tramosA=leerTramosAtleta(caja); if(tramosA!==undefined) payload.tramos_atleta=tramosA;
     /* ------------------------------------------------------------
        DOS PASOS, Y EN ESTE ORDEN
