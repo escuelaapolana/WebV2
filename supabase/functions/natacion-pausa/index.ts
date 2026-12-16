@@ -28,6 +28,8 @@
 //   · { accion: "baja", situacion_id, nota? } → «No vuelve»: para el cobro
 //     (cancela la suscripción de Stripe y anula los recibos sin pagar), quita sus
 //     franjas y libera la plaza (natacion_dar_baja) y cierra la situación.
+//   · { accion: "baja", atleta_id, nota? } (16-dic-2026) → lo mismo SIN pausa
+//     previa (botón «Dar de baja» de la ficha); cierra sus situaciones abiertas.
 //   · También acepta la cabecera x-cron-secret (tareas del sistema, con
 //     b.quien); por esa vía no hay baja: la da siempre una persona con sesión.
 //
@@ -232,12 +234,22 @@ Deno.serve(async (req: Request) => {
   // ---------------- 554 · BAJA («No vuelve») ----------------
   if (accion === "baja") {
     if (sistema) return responder({ error: "permiso", mensaje: "La baja la tiene que dar una persona desde la app." }, 403, o);
-    const rS = await rest(`natacion_situaciones?select=*&id=eq.${encodeURIComponent(String(b.situacion_id ?? ""))}&limit=1`);
-    const sit = rS.datos?.[0];
-    if (!sit || sit.estado !== "abierta") return responder({ error: "no_existe", mensaje: "Esa situación ya está cerrada." }, 404, o);
+    // 16-dic-2026 · Baja DIRECTA (sin pausa previa): { accion: "baja", atleta_id, nota? }.
+    //   Mismo efecto; cierra además las situaciones abiertas que tuviera.
+    let sit: any = null, atletaBaja = "";
+    if (b.situacion_id) {
+      const rS = await rest(`natacion_situaciones?select=*&id=eq.${encodeURIComponent(String(b.situacion_id))}&limit=1`);
+      sit = rS.datos?.[0];
+      if (!sit || sit.estado !== "abierta") return responder({ error: "no_existe", mensaje: "Esa situación ya está cerrada." }, 404, o);
+      atletaBaja = String(sit.atleta_id);
+    } else {
+      atletaBaja = String(b.atleta_id ?? "").trim();
+      if (!/^[0-9a-f-]{36}$/i.test(atletaBaja)) return responder({ error: "datos", mensaje: "Falta saber a quién dar de baja." }, 400, o);
+    }
+    const motivoBaja = sit ? "no vuelve tras la pausa" : "no vuelve";
     const hechos: string[] = [];
     const rQ = await rest(`cuotas_entreno?select=id,nota,stripe_subscription_id&origen=eq.natacion` +
-      `&atleta_id=eq.${encodeURIComponent(sit.atleta_id)}&suscripcion_estado=neq.cancelada`);
+      `&atleta_id=eq.${encodeURIComponent(atletaBaja)}&suscripcion_estado=neq.cancelada`);
     for (const q of (Array.isArray(rQ.datos) ? rQ.datos : [])) {
       if (q.stripe_subscription_id) {
         const g = await stripe("GET", `subscriptions/${encodeURIComponent(q.stripe_subscription_id)}`);
@@ -251,15 +263,15 @@ Deno.serve(async (req: Request) => {
       let an = 0;
       for (const p of (Array.isArray(rR.datos) ? rR.datos : [])) {
         const a = await rest(`pagos?id=eq.${p.id}&estado=neq.pagado`, { method: "PATCH", headers: { Prefer: "return=minimal" },
-          body: JSON.stringify({ anulado: true, anulado_en: new Date().toISOString(), anulado_motivo: "Baja de natación (no vuelve tras la pausa)" }) });
+          body: JSON.stringify({ anulado: true, anulado_en: new Date().toISOString(), anulado_motivo: `Baja de natación (${motivoBaja})` }) });
         if (a.ok) an++;
       }
       if (an) hechos.push(`${an} recibo${an > 1 ? "s" : ""} sin pagar anulado${an > 1 ? "s" : ""}`);
-      const notaQ = [String(q.nota ?? "").trim(), `Baja el ${sello} por ${quien} (no vuelve tras la pausa)`].filter(Boolean).join(" · ").slice(0, 1000);
+      const notaQ = [String(q.nota ?? "").trim(), `Baja el ${sello} por ${quien} (${motivoBaja})`].filter(Boolean).join(" · ").slice(0, 1000);
       await rest(`cuotas_entreno?id=eq.${q.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
         body: JSON.stringify({ suscripcion_estado: "cancelada", cobro_abierto: false, nota: notaQ }) });
     }
-    const rB = await rest("rpc/natacion_dar_baja", { method: "POST", body: JSON.stringify({ p_atleta: sit.atleta_id }) }, jwt);
+    const rB = await rest("rpc/natacion_dar_baja", { method: "POST", body: JSON.stringify({ p_atleta: atletaBaja }) }, jwt);
     if (!rB.ok) {
       console.error("[natacion-pausa] baja sin franjas:", JSON.stringify(rB.datos));
       return responder({ error: "base", mensaje: `El cobro está parado${hechos.length ? ` (${hechos.join(", ")})` : ""}, pero no se han podido quitar sus franjas. Avisa a Andrés.` }, 500, o);
@@ -267,10 +279,11 @@ Deno.serve(async (req: Request) => {
     const fr = Number(rB.datos?.franjas ?? 0);
     if (fr) hechos.push(`${fr} franja${fr > 1 ? "s" : ""} liberada${fr > 1 ? "s" : ""}`);
     const nota = String(b.nota ?? "").trim();
-    await rest(`natacion_situaciones?id=eq.${sit.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
+    const filtroSit = sit ? `id=eq.${sit.id}` : `atleta_id=eq.${encodeURIComponent(atletaBaja)}&estado=eq.abierta`;
+    await rest(`natacion_situaciones?${filtroSit}`, { method: "PATCH", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ estado: "cerrada", cerrada_en: new Date().toISOString(), seguimiento: null,
         cierre_nota: `No vuelve: baja el ${sello} por ${quien}${nota ? `: ${nota}` : ""}` }) });
-    console.log("[natacion-pausa] baja", quien, sit.atleta_id, hechos.join(" · "));
+    console.log("[natacion-pausa] baja", quien, atletaBaja, hechos.join(" · "));
     return responder({ ok: true, baja: true, detalle: hechos.length ? `Hecho: ${hechos.join(", ")}.` : "Hecho." }, 200, o);
   }
 

@@ -762,6 +762,21 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (msg){ toast(msg); return; }
     toast((r.data && r.data.detalle) || 'Baja hecha.'); await cargar(); pintarLista();
   }
+  // 16-dic-2026 · Baja directa, sin pausa previa (caso Maia Castro): misma
+  // función que «No vuelve»; si tiene una pausa abierta se usa ese botón.
+  async function bajaDirecta(id, btn){
+    var x = porId(id), n = x ? nombreDe(x) : 'este nadador';
+    var imp = x && x.cobro_importe != null ? ' (' + eur(x.cobro_importe) + ' ' + textoPer(x.cobro_periodicidad) + ')' : '';
+    if (!confirm('¿Dar de baja a ' + n + '?\n\nSe cancela su cuota' + imp + ' también en Stripe: no se le vuelve a cobrar. Se anulan sus recibos sin pagar, se quitan sus franjas y su plaza queda libre.\n\nNo se puede deshacer: si vuelve, hay que darle de alta otra vez.')) return;
+    var nota = prompt('Nota (opcional): p. ej. «la madre dice que no vuelve este curso»', '');
+    if (nota == null) return;
+    btn.disabled = true;
+    var r = await sb.functions.invoke('natacion-pausa', { body: { accion: 'baja', atleta_id: id, nota: nota } });
+    btn.disabled = false;
+    var msg = r && r.error ? await errFn(r.error) : null;
+    if (msg){ toast(msg); return; }
+    toast((r.data && r.data.detalle) || 'Baja hecha.'); await cargar(); pintarLista();
+  }
   // 554 · «Sin respuesta»: sigue en pausa y se vuelve a avisar en una semana.
   async function sinRespSit(sid){
     var nota = prompt('Sin respuesta. Nota (opcional): p. ej. «WhatsApp el 7-ene, sin contestar»', '');
@@ -843,6 +858,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (!S.sitForm[id]) h += '<button type="button" class="cu-btn peq sec" data-sit-form-abrir="' + esc(id) + '">' + (x.cobro_id ? 'Pausar la cuota o apuntar baja' : 'Apuntar baja o situación') + '</button>';   // 543
     // 2-dic · cambiar lo que se le cobra (también en Stripe, sin volver a meter la tarjeta)
     if (x.cobro_id && x.cobro_estado !== 'cancelada') h += '<button type="button" class="cu-btn peq sec" data-importe="' + esc(id) + '">Cambiar importe</button>';
+    // 16-dic-2026 · baja directa (sin pasar por una pausa): para el cobro también en Stripe.
+    if (x.cobro_id && x.cobro_estado !== 'cancelada' && !sitAbiertas(id).length) h += '<button type="button" class="cu-btn peq sec" data-baja-directa="' + esc(id) + '">Dar de baja</button>';
     if (x.codigo){
       h += '<button type="button" class="cu-btn peq sec" data-ficha=""' + esc(id) + '">Abrir su ficha</button>';
     }
@@ -1280,6 +1297,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if ((b = t.closest('[data-rango]'))){ var rg = rango(b.getAttribute('data-rango')); S.exp.desde = rg[0]; S.exp.hasta = rg[1]; pintarExp(); return; }
     if ((b = t.closest('[data-exportar]'))){ if (!S.exp.cargando) exportar(); return; }
     if ((b = t.closest('[data-importe]'))){ cambiarImporte(b.getAttribute('data-importe'), b); return; }
+    if ((b = t.closest('[data-baja-directa]'))){ bajaDirecta(b.getAttribute('data-baja-directa'), b); return; }
     if ((b = t.closest('[data-sit-form-abrir]'))){ S.sitForm[b.getAttribute('data-sit-form-abrir')] = true; pintarFila(b.getAttribute('data-sit-form-abrir')); return; }
     if ((b = t.closest('[data-sit-form-cerrar]'))){ delete S.sitForm[b.getAttribute('data-sit-form-cerrar')]; pintarFila(b.getAttribute('data-sit-form-cerrar')); return; }
     if ((b = t.closest('[data-sit-guardar]'))){ guardarSit(b.getAttribute('data-sit-guardar')); return; }
