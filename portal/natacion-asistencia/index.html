@@ -42,6 +42,16 @@
   .na-addform { gap:8px; flex-wrap:wrap; margin-top:4px; align-items:center; }
   .na-addform:not([hidden]) { display:flex; }
   .na-addform select { flex:1 1 140px; min-height:44px; border:1px solid var(--linea,#EAE3D5); border-radius:10px; padding:6px 10px; font:inherit; font-size:16px; background:#fff; color:var(--navy,#26374B); }
+  .esp-ses { margin:14px 0 22px; }
+  .esp-nota { padding:8px 14px 12px; font-size:13.5px; color:var(--texto-suave,#6E6656); }
+  .esp-f { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .esp-f .nm { display:flex; flex-direction:column; }
+  .esp-f .nm small { color:var(--texto-suave,#6E6656); font-size:12.5px; }
+  .esp-acc { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .esp-b { min-width:40px; min-height:40px; border:1px solid var(--linea,#EAE3D5); background:#fff; border-radius:10px; font:inherit; font-size:15px; cursor:pointer; color:var(--navy,#26374B); }
+  .esp-b.ok { background:#2E7D4F; color:#fff; border-color:#2E7D4F; }
+  .esp-b.ko { background:#B23B3B; color:#fff; border-color:#B23B3B; }
+  .esp-b.txt { font-size:13px; padding:0 10px; color:#9A5B23; }
   .na-add-ok { background:#2F6FA8; color:#fff; border:0; border-radius:10px; padding:9px 16px; font:inherit; font-weight:600; cursor:pointer; min-height:44px; }
 </style>
 </head>
@@ -53,7 +63,7 @@
 APOLANA_PORTAL.listo(async function (sb, perfil) {
   var wrap = document.getElementById('na');
   var UI = window.APOLANA_UI;
-  var fecha = hoyISO(), FRANJAS = [], INSCR = [], AUS = {}, LISTA = {}, RES = {}, HUE = {}, ACC = [], CANCEL = {cancelado:false};
+  var fecha = hoyISO(), FRANJAS = [], INSCR = [], AUS = {}, LISTA = {}, RES = {}, HUE = {}, ACC = [], CANCEL = {cancelado:false}, ESP = [];
   var SEL = null;          // franja que se está mirando
   var MARCAS = {};         // ✓ (y ✗ de los que vienen por bono) puestos en este móvil: 'i:<inscripción>' | 'r:<reserva>' → 'si' | 'no'
   // ?tipo=Escuela | Máster (viene de la tarjeta del hub). Sin él, todo.
@@ -122,8 +132,11 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   function guardarMarcas(){ try { localStorage.setItem(claveMarcas(), JSON.stringify(MARCAS)); } catch(e){} }
 
   async function cargar(){
-    FRANJAS = []; INSCR = []; AUS = {}; LISTA = {}; RES = {}; HUE = {}; ACC = []; CANCEL = {cancelado:false};
+    FRANJAS = []; INSCR = []; AUS = {}; LISTA = {}; RES = {}; HUE = {}; ACC = []; CANCEL = {cancelado:false}; ESP = [];
     leerMarcas();
+    // (mig 577) Sesiones especiales con fecha (Navidad: Babel y Monte Tossal). Salen aunque el día esté cerrado.
+    try { var re = await sb.rpc('natacion_especiales_dia', { p_fecha: fecha }); if (re && !re.error && Array.isArray(re.data)) ESP = re.data; } catch(e){}
+    if (ESP.length){ try { var rac0 = await sb.from('natacion_accesos').select('id,nombre').eq('activo', true).order('nombre'); if (!rac0.error) ACC = rac0.data || []; } catch(e){} }
     try { var rc = await sb.rpc('natacion_dia_cancelado', { p_fecha: fecha }); if (rc && !rc.error && rc.data) CANCEL = rc.data; } catch(e){}
     var dia = diaDe(fecha);
     if (dia >= 1 && dia <= 6){
@@ -219,6 +232,11 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         '<button type="button" data-dia="1" aria-label="Día siguiente">›</button>'+
       '</div>';
 
+    var espH = espHTML();
+    if (CANCEL && CANCEL.cancelado && espH){
+      wrap.innerHTML = cab + espH + '<p class="pl-vacio" style="margin-top:18px">Las clases de siempre están canceladas este día: '+esc(CANCEL.motivo||'Festivo')+'.</p>';
+      return;
+    }
     if (CANCEL && CANCEL.cancelado){
       wrap.innerHTML = cab + '<div class="na-cancel"><div class="nc-ic">🚫</div><h2>Natación cancelada este día</h2>'+
         '<p>'+esc(CANCEL.motivo||'Festivo')+'</p><button type="button" class="na-reactivar" id="na-reactivar">Reactivar este día</button></div>';
@@ -297,7 +315,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
           '<button type="button" class="na-cancelar" id="na-cancelar">Cancelar este día…</button></div>' : '';
 
     var chipsAntes = wrap.querySelector('#na-chips'), scrollChips = chipsAntes ? chipsAntes.scrollLeft : null;
-    wrap.innerHTML = cab + chips + resumen + bloques + anadir + pie + cancelar;
+    wrap.innerHTML = cab + espH + chips + resumen + bloques + anadir + pie + cancelar;
     // La fila de franjas: dejar a la vista la elegida (o donde estaba, si solo se repinta).
     var fila = wrap.querySelector('#na-chips'), on = fila && fila.querySelector('.pl-chip.on');
     if (fila){
@@ -428,6 +446,63 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     toast('Ficha enlazada ✓'); await pintarTodo();
   }
 
+  // ---------- (mig 577) SESIONES ESPECIALES ----------
+  function espHTML(){
+    if (!ESP.length || TIPO === 'Escuela') return '';   // son sesiones del Máster
+    var NC = { C1:'Calle 1', C2:'Calle 2', C3:'Calle 3' }, ORI = { fijo:'fijo', apuntado:'se apuntó', gestor:'añadido' };
+    return ESP.map(function(e){
+      var ap = e.apuntados || [], si = ap.filter(function(a){ return a.estado==='apuntado'; }), bajas = ap.filter(function(a){ return a.estado==='baja'; });
+      var plazas = 0; Object.keys(e.cupos||{}).forEach(function(k){ plazas += Number(e.cupos[k])||0; });
+      var vinieron = si.filter(function(a){ return a.asistio===true; }).length;
+      var calles = {}; si.forEach(function(a){ (calles[a.calle]=calles[a.calle]||[]).push(a); });
+      var cuerpo = Object.keys(calles).sort().map(function(cl){
+        var niv = (e.niveles && e.niveles[cl]) ? ' · ' + e.niveles[cl].join(' y ').toLowerCase() : '';
+        var cupo = (e.cupos && e.cupos[cl] != null) ? ' · ' + calles[cl].length + '/' + e.cupos[cl] : ' · ' + calles[cl].length;
+        return '<div class="pl-blq"><div class="cab"><b>'+esc(NC[cl]||cl)+'</b><span>'+esc(cupo.slice(3))+esc(niv)+'</span></div>'+
+          calles[cl].map(function(a){
+            return '<div class="pl-fila esp-f"><div class="nm"><b>'+esc(a.nombre||'')+'</b><small>'+esc([a.nivel, ORI[a.origen]].filter(Boolean).join(' · '))+'</small></div>'+
+              '<div class="esp-acc">'+
+                '<button type="button" class="esp-b'+(a.asistio===true?' ok':'')+'" data-espg="'+esc(a.id)+'|'+(a.asistio===true?'sin_marcar':'asistio')+'" title="Ha venido">✓</button>'+
+                '<button type="button" class="esp-b'+(a.asistio===false?' ko':'')+'" data-espg="'+esc(a.id)+'|'+(a.asistio===false?'sin_marcar':'no_asistio')+'" title="No ha venido">✗</button>'+
+                '<button type="button" class="esp-b txt" data-espg="'+esc(a.id)+'|baja">Dar de baja</button></div></div>';
+          }).join('')+'</div>';
+      }).join('') || '<p class="pl-vacio">Nadie apuntado todavía.</p>';
+      var bj = bajas.length ? '<div class="pl-blq"><div class="cab"><b>De baja</b><span>'+bajas.length+'</span></div>'+bajas.map(function(a){
+          return '<div class="pl-fila esp-f"><div class="nm"><b>'+esc(a.nombre||'')+'</b><small>'+esc(a.bono_mas?'se le sumó +1 al bono':'')+'</small></div>'+
+            '<div class="esp-acc"><button type="button" class="esp-b txt" data-espg="'+esc(a.id)+'|volver">Volver a apuntar</button></div></div>'; }).join('')+'</div>' : '';
+      var accOpts = ACC.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.nombre)+'</option>'; }).join('');
+      var calleOpts = Object.keys(e.cupos||{}).sort().map(function(cc){ return '<option value="'+esc(cc)+'">'+esc(NC[cc]||cc)+'</option>'; }).join('');
+      return '<div class="esp-ses">'+
+        '<div class="pl-res"><div class="cab"><b>🎄 '+esc(e.hora)+(e.hora_fin?'–'+esc(e.hora_fin):'')+' · '+esc(e.lugar)+'</b>'+
+          '<small>'+(e.monitor?'Con '+esc(e.monitor)+' · ':'')+si.length+' apuntados de '+plazas+' plazas'+(bajas.length?' · '+bajas.length+' de baja':'')+(vinieron?' · '+vinieron+' han venido':'')+'</small></div>'+
+          (e.nota ? '<div class="esp-nota">'+esc(e.nota)+'</div>' : '')+'</div>'+
+        cuerpo + bj +
+        '<div class="na-addwrap"><button type="button" class="na-add" data-esp-add="'+esc(e.id)+'">+ Apuntar a alguien</button>'+
+          '<div class="na-addform" data-esp-form="'+esc(e.id)+'" hidden>'+
+            '<select class="esp-who"><option value="">— ¿quién? —</option>'+accOpts+'</select>'+
+            '<select class="esp-calle"><option value="">Calle según su nivel</option>'+calleOpts+'</select>'+
+            '<button type="button" class="na-add-ok" data-esp-add-ok="'+esc(e.id)+'">Apuntar</button></div></div>'+
+      '</div>';
+    }).join('');
+  }
+  async function espAccion(id, accion){
+    if (accion==='baja' && !window.confirm('¿Dar de baja a esta persona de la sesión?\n\nSi venía como fijo, se le suma una sesión para recuperar.')) return;
+    var r = await sb.rpc('natacion_especial_gestor', { p_apuntado: id, p_accion: accion });
+    if (r.error || (r.data && r.data.ok === false)){ toast((r.data && r.data.msg) || (r.error && r.error.message) || 'No se ha podido', 'err'); return; }
+    if (accion==='baja') toast(r.data && r.data.bono_mas ? 'Dado de baja · +1 al bono' : 'Dado de baja');
+    else if (accion==='volver') toast('Vuelve a estar apuntado');
+    await pintarTodo();
+  }
+  async function espAnadir(eid){
+    var form = wrap.querySelector('[data-esp-form="'+eid+'"]'); if (!form) return;
+    var who = form.querySelector('.esp-who').value, calle = form.querySelector('.esp-calle').value;
+    if (!who){ toast('Elige a quién apuntar', 'err'); return; }
+    var r = await sb.rpc('natacion_especial_anadir', { p_especial: eid, p_acceso: who, p_calle: calle || null });
+    if (r.error || (r.data && r.data.ok === false)){ toast((r.data && r.data.msg) || (r.error && r.error.message) || 'No se ha podido', 'err'); return; }
+    toast(r.data && r.data.ya ? 'Ya estaba apuntado' : 'Apuntado ✓');
+    await pintarTodo();
+  }
+
   async function pintarTodo(){
     if (UI && !wrap.innerHTML) wrap.innerHTML = '<div class="ap-esq" data-esq="filas:4"></div>';
     await cargar();
@@ -468,6 +543,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (t.closest('#na-add-ok')){ addManual(); return; }
     if (t.closest('#na-cancelar')){ cancelarDia(); return; }
     if (t.closest('#na-reactivar')){ reactivarDia(); return; }
+    var eg = t.closest('[data-espg]');
+    if (eg){ var pa = eg.getAttribute('data-espg').split('|'); espAccion(pa[0], pa[1]); return; }
+    var ea = t.closest('[data-esp-add]');
+    if (ea){ var fm2 = wrap.querySelector('[data-esp-form="'+ea.getAttribute('data-esp-add')+'"]'); if (fm2) fm2.hidden = !fm2.hidden; return; }
+    var eo = t.closest('[data-esp-add-ok]');
+    if (eo){ espAnadir(eo.getAttribute('data-esp-add-ok')); return; }
   });
   wrap.addEventListener('change', function(ev){
     if (ev.target && ev.target.id==='na-fecha'){ cambiarFecha(ev.target.value); }

@@ -158,6 +158,11 @@
   .nat-hora { font-family: var(--fuente-mono); font-weight:700; color:#2E8C86; font-size:16px; min-width:56px; }
   .nat-info { color: var(--navy); font-size:15px; }
   .nat-card-inicio { background:#fff; border:1px solid var(--linea-marcada,#E4DCCB); border-radius:16px; box-shadow: var(--sombra-suave, 0 10px 22px -16px rgba(46,66,86,.5)); padding:16px 18px; margin-bottom:14px; }
+  .esp-fila { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px dashed var(--linea,#EAE3D5); }
+  .esp-info { font-size:14.5px; line-height:1.4; }
+  .esp-sub { margin-top:3px; }
+  .esp-est { display:inline-block; font-size:12px; font-weight:700; border-radius:999px; padding:2px 9px; background:#F1EEE7; color:#6E6656; }
+  .esp-est.si { background:#E3F3E8; color:#2E7D4F; } .esp-est.no { background:#FBE6E6; color:#B23B3B; }
   .bonos-card { background:#fff; border:1px solid var(--linea-marcada,#E4DCCB); border-radius:16px; box-shadow: var(--sombra-suave, 0 10px 22px -16px rgba(46,66,86,.5)); padding:16px 18px; margin-bottom:14px; }
   .bonos-tit { font-weight:700; color:var(--navy,#2E4256); font-size:16px; }
   .bonos-sub { margin:4px 0 12px; font-size:14px; color:var(--texto-suave,#6B6558); line-height:1.5; }
@@ -2901,6 +2906,20 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   var MASTER_BONOS=null;
   var P_MASTER = lanzar(sb.rpc('natacion_master_estado')).then(function(r){
     if(!r.error && r.data && r.data.es_master) MASTER_BONOS=r.data; });
+  /* (mig 577) Sesiones especiales con fecha (Navidad: Babel y Monte Tossal) y
+     días sin natación: la app enseñaba la clase de siempre en Vía Parque los
+     días cerrados. NAT_CIERRE[fecha] = motivo (cierre de toda la natación). */
+  var ESPECIALES=[], NAT_CIERRE={};
+  var P_ESP = lanzar(sb.rpc('natacion_especiales_mias')).then(function(r){
+    if(!r.error && Array.isArray(r.data)) ESPECIALES=r.data; });
+  var P_CIERRES = (function(){
+    var h=new Date(), f=new Date(h.getTime()+120*864e5), iso=function(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+    var d0=new Date(h.getTime()-14*864e5);
+    return lanzar(sb.rpc('excepciones_rango',{p_desde:iso(d0),p_hasta:iso(f)})).then(function(r){
+      if(!r.error && Array.isArray(r.data)) r.data.forEach(function(x){
+        if(!x.grupo_id && !x.lugar && (!x.seccion || x.seccion==='natacion') && !NAT_CIERRE[x.fecha]) NAT_CIERRE[x.fecha]=x.motivo||'Sin natación'; });
+    });
+  })();
 
   // Mi grupo: da nombre, horario, lugar y entrenador a la tarjeta de hoy
   var GRUPO=null, ENTRENA='';
@@ -3103,7 +3122,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
      máster) y el nombre del entrenador que va dentro. Si llegara después,
      la tarjeta daría un salto hacia abajo justo cuando vas a pulsarla. Son
      consultas que ya van a la vez que la semana: esperarlas no añade viajes. */
-  var P_HOY_LISTO = Promise.all([P_NAT, P_MASTER, P_ENTRENA, P_AVISO, P_BIEN]);
+  var P_HOY_LISTO = Promise.all([P_NAT, P_MASTER, P_ENTRENA, P_AVISO, P_BIEN, P_ESP, P_CIERRES]);
   /* Lo que va DEBAJO de la tarjeta o en otras pantallas: no se espera. */
   var P_SECUNDARIO = Promise.all([P_MMP, P_RANGO, P_RECURSOS, P_COMP, P_NOTIS, P_CAT]);
 
@@ -4461,12 +4480,22 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
      si está viendo a OTRO atleta, no se enseña, que la RPC devuelve lo propio). */
   function natDelDia(iso){
     if (esOtro() || !MIS_NAT.length) return [];
+    if (NAT_CIERRE[iso]) return [];                   // (mig 577) ese día no hay natación
     var wd=new Date(iso+'T00:00:00').getDay();      // 0=dom..6=sáb
     var dia = wd===0 ? 7 : wd;                        // 1=lun..7=dom (como natacion_franjas)
     return MIS_NAT.filter(function(p){ return Number(p.dia)===dia; });
   }
+  function espDelDia(iso){ return esOtro() ? [] : ESPECIALES.filter(function(e){ return e.fecha===iso && e.estado==='apuntado'; }); }
   function natRowsHTML(iso){
-    var nat=natDelDia(iso); if(!nat.length) return '';
+    var nat=natDelDia(iso), esp=espDelDia(iso);
+    var cerrado = !esOtro() && MIS_NAT.length && NAT_CIERRE[iso] && MIS_NAT.some(function(p){ return Number(p.dia)===((new Date(iso+'T00:00:00').getDay())||7); });
+    if(!nat.length && !esp.length && !cerrado) return '';
+    if(!nat.length){
+      return '<div class="nat-bloque"><div class="nat-tit">Natación</div>'+
+        esp.map(function(e){ return '<div class="nat-fila"><span class="nat-hora">'+esc(e.hora)+'</span><span class="nat-info"><b>'+esc(e.lugar)+'</b>'+
+          ' · hasta las '+esc(e.hora_fin||'')+(e.monitor?' · con '+esc(e.monitor):'')+(e.calle?' · calle '+esc(String(e.calle).replace(/^C/i,'')):'')+'</span></div>'; }).join('')+
+        (cerrado && !esp.length ? '<div class="nat-fila"><span class="nat-info">No hay tu clase: '+esc(NAT_CIERRE[iso])+'</span></div>' : '')+'</div>';
+    }
     var varios = MIS_NAT.map(function(x){return x.atleta_id;}).filter(function(v,i,a){return v&&a.indexOf(v)===i;}).length>1;
     return '<div class="nat-bloque"><div class="nat-tit">Natación</div>'+
       nat.map(function(p){
@@ -4529,6 +4558,35 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     }
     return h+'</div>';
   }
+  function espCardHTML(){
+    if(!ESPECIALES.length) return '';
+    var h='<div class="bonos-card esp-card"><div class="bonos-tit">🎄 Sesiones especiales</div>'+
+      '<p class="bonos-sub">Si estás apuntado y no vas a ir, <b>date de baja</b> cuanto antes: otro compañero puede aprovechar tu plaza. Al darte de baja te sumamos una sesión para recuperar.</p>';
+    h+=ESPECIALES.map(function(e){
+      var info='<b>'+esc(_fCorta(e.fecha))+' · '+esc(e.hora)+(e.hora_fin?'–'+esc(e.hora_fin):'')+'</b> · '+esc(e.lugar)+(e.monitor?' · con '+esc(e.monitor):'');
+      var est, btn='';
+      if(e.estado==='apuntado'){ est='<span class="esp-est si">Vas'+(e.calle?' · calle '+esc(_calN(e.calle)):'')+'</span>'; if(!e.empezada) btn='<button type="button" class="bonos-x" data-esp-baja="'+esc(e.id)+'">No voy</button>'; }
+      else if(e.estado==='baja'){ est='<span class="esp-est no">Te diste de baja</span>'; if(!e.empezada) btn='<button type="button" class="bonos-x" data-esp-volver="'+esc(e.id)+'">Sí voy</button>'; }
+      else { est='<span class="esp-est">'+(e.puede_apuntarse?'Hay sitio':'Completa')+'</span>'; if(!e.empezada && e.puede_apuntarse) btn='<button type="button" class="bonos-btn prim" data-esp-apuntar="'+esc(e.id)+'">Apuntarme</button>'; }
+      return '<div class="esp-fila"><div class="esp-info">'+info+'<div class="esp-sub">'+est+'</div></div>'+btn+'</div>';
+    }).join('');
+    return h+'</div>';
+  }
+  function pintarEsp(){ var el=document.getElementById('esp-master'); if(el) el.innerHTML=espCardHTML(); }
+  async function recargaEsp(){ try{ var r=await sb.rpc('natacion_especiales_mias'); if(r&&!r.error&&Array.isArray(r.data)) ESPECIALES=r.data; }catch(e){} pintarEsp(); }
+  document.addEventListener('click', async function(ev){
+    var t=ev.target.closest ? ev.target.closest('[data-esp-baja],[data-esp-volver],[data-esp-apuntar]') : null;
+    if(!t) return;
+    var fn = t.hasAttribute('data-esp-baja') ? 'natacion_especial_baja' : t.hasAttribute('data-esp-volver') ? 'natacion_especial_volver' : 'natacion_especial_apuntarme';
+    var id = t.getAttribute('data-esp-baja') || t.getAttribute('data-esp-volver') || t.getAttribute('data-esp-apuntar');
+    if(fn==='natacion_especial_baja' && !confirm('¿Te das de baja de esta sesión? Liberas la plaza y te sumamos una sesión para recuperar.')) return;
+    t.disabled=true;
+    var r=await sb.rpc(fn,{p_especial:id});
+    if(r&&!r.error&&r.data&&r.data.ok){
+      if(window.apoToast) apoToast(fn==='natacion_especial_baja'?'Hecho: te has dado de baja. Te sumamos una sesión para recuperar.':fn==='natacion_especial_volver'?'Hecho: vuelves a estar apuntado.':'¡Apuntado!'+(r.data.calle?' Calle '+_calN(r.data.calle)+'.':''),'ok');
+      await recargaEsp(); if(typeof recargaBonos==='function') await recargaBonos();
+    } else { if(window.apoToast) apoToast((r&&r.data&&r.data.msg)||'No se ha podido.','error'); t.disabled=false; }
+  });
   function pintarBonos(){ var el=document.getElementById('bonos-master'); if(el) el.innerHTML=bonosCardHTML(); }
   async function recargaBonos(){ try{ var r=await sb.rpc('natacion_master_estado'); if(r&&!r.error&&r.data&&r.data.es_master) MASTER_BONOS=r.data; }catch(e){} pintarBonos(); }
   function panelNoVoy(){
@@ -4541,7 +4599,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var ops=[];
     arr.forEach(function(p){
       _proxVarios(Number(p.dia), 6).forEach(function(iso){
-        if(ya[p.franja_id+'|'+iso]) return;
+        if(ya[p.franja_id+'|'+iso] || NAT_CIERRE[iso]) return;
         ops.push({ iso:iso, html:'<button type="button" class="bp-op" data-novoy="'+esc(p.franja_id)+'|'+iso+'">'+esc(_fCorta(iso))+' · '+esc(p.hora)+' · '+esc(p.grupo||'')+'</button>' });
       });
     });
@@ -6323,6 +6381,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var natHoy = natRowsHTML(diaVer);
     if(natHoy) html+='<div class="nat-card-inicio">'+natHoy+'</div>';
     // Autoservicio de bonos del máster (si un día no puede ir, se apunta otro).
+    if(ESPECIALES.length && !esOtro()) html+='<div id="esp-master">'+espCardHTML()+'</div>';   // (mig 577)
     if(MASTER_BONOS) html+='<div id="bonos-master">'+bonosCardHTML()+'</div>';
     if(hoySes.length){
       html+=hoySes.slice(0,1).map(function(s){
