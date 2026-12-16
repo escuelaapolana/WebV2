@@ -120,6 +120,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   function lanzar(q) { return Promise.resolve(q).then(function (r) { return r; }, function () { return { error: true, data: null }; }); }
   var pPlazas = lanzar(sb.rpc('natacion_mis_plazas'));
   var pMaster = lanzar(sb.rpc('natacion_master_estado'));
+  var pEsp = lanzar(sb.rpc('natacion_especiales_mias'));   // sesiones especiales con fecha (mig 577)
   var pSes = lanzar(sb.from('sesiones').select('id,titulo,hora,lugar,grupo_id,atletas_ids,tipo,papel_dia').eq('publicada', true).eq('fecha', HOY_ISO));
   /* FLUIDEZ (21-oct) · Los festivos de las próximas dos semanas tampoco dependen
      de nada: antes se pedían al FINAL de la cadena (una ida y vuelta más en
@@ -323,6 +324,26 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       return { dia: p.dia, ctx: { seccion: /^escuela/i.test(p.tipo || '') ? 'escuela-natacion' : 'natacion' } };
     })));
     html += bloque('var(--lm-natacion)', IC.agua, 'Natación', 'Tus franjas', lineasNat, accNat);
+  }
+
+  // Sesiones especiales con fecha (Navidad…, mig 577): solo Máster con cuenta.
+  //  Se apunta y se da de baja en la tarjeta del Inicio; aquí se dice cuáles hay.
+  var esp = [];
+  try { var re = await pEsp; if (re && !re.error && Array.isArray(re.data)) esp = re.data.filter(function (x) { return !x.empezada; }); } catch (e) {}
+  if (esp.length) {
+    hayAlgo = true;
+    var lineasEsp = esp.map(function (x) {
+      var d = new Date(x.fecha + 'T12:00:00');
+      var dow = d.getDay() === 0 ? 7 : d.getDay();
+      var lugar = String(x.lugar || '').replace(/^Piscina( de)? /i, '');
+      var est = x.estado === 'apuntado' ? 'Vas' + (x.calle ? ' · calle ' + String(x.calle).replace(/^C/i, '') : '')
+              : x.estado === 'baja' ? 'Te diste de baja'
+              : x.puede_apuntarse ? 'Hay sitio' : 'Completa';
+      var q = [hhmm(x.hora) + (x.hora_fin ? '–' + hhmm(x.hora_fin) : ''), lugar, x.monitor ? 'con ' + x.monitor : '', est].filter(Boolean).join(' · ');
+      return { dd: DIA_CORTO[dow] + ' ' + d.getDate(), qq: q };
+    });
+    html += bloque('var(--lm-natacion)', IC.agua, '🎄 Sesiones especiales', 'Días sin la clase de siempre', lineasEsp,
+      [ { txt: 'Apuntarme o darme de baja', href: b + 'portal/atleta/#esp-master' } ]);
   }
 
   // Atletismo (pista, escuela, running, academia…)

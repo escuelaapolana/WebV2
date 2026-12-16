@@ -1093,6 +1093,29 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       }
     } catch (e) { /* si falla, el resto del calendario sigue */ }
 
+    // --- 6e) SESIONES ESPECIALES con fecha (Navidad…, mig 577): solo Máster
+    //         con cuenta. Si vas, es tuya; si hay sitio, sale en «Todo el club».
+    //         Los días que tienes una, la clase de siempre cancelada no se pinta. ---
+    var espFechas = {};
+    try {
+      var res = await sb.rpc('natacion_especiales_mias');
+      if (res && !res.error && Array.isArray(res.data)) res.data.forEach(function (x) {
+        if (!x || !x.fecha || x.fecha < desde || x.fecha > hasta) return;
+        espFechas[x.fecha] = true;
+        if (x.estado !== 'apuntado' && !x.puede_apuntarse) return;
+        var vas = x.estado === 'apuntado';
+        acts.push({
+          fuente: 'natacion', id: 'natesp-' + x.id, fecha: x.fecha,
+          hora: x.hora, horaFin: x.hora_fin || '',
+          titulo: vas ? 'Natación · sesión especial' : 'Natación · sesión especial (hay sitio)',
+          tipoTexto: 'Natación', mio: vas, lugar: x.lugar || '',
+          grupo: [x.monitor ? 'Con ' + x.monitor : '', vas && x.calle ? 'Calle ' + String(x.calle).replace(/^C/i, '') : '',
+                  vas ? '' : 'Apúntate desde tu Inicio'].filter(Boolean).join(' · '),
+          companeros: []
+        });
+      });
+    } catch (e) { /* si falla, el resto del calendario sigue */ }
+
     // --- 7) FESTIVOS Y CIERRES (mig 320 · calendario_excepciones). Lo que se
     //        proyecta del horario fijo (grupos, El Cubo, natación) se marca como
     //        «Festivo · sin entreno» si ese día se cae para su sección/grupo/lugar.
@@ -1105,6 +1128,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         acts.forEach(function (a) {
           if (a.fuente !== 'entreno' && a.fuente !== 'cubo' && a.fuente !== 'natacion') return;
           if (a.fuente === 'entreno' && !/^(horario|club)-/.test(String(a.id))) return;   // sesión real
+          if (a.fuente === 'natacion' && /^natesp-/.test(String(a.id))) return;   // sesión especial: va ese día
           var ctx;
           if (a.fuente === 'natacion') ctx = { seccion: /^escuela/i.test(a.natTipo || '') ? 'escuela-natacion' : 'natacion' };
           else if (a.fuente === 'cubo') ctx = { seccion: 'cubo', grupo_id: String(a.id).replace(/^(clase|club)-/, '').slice(0, 36), lugar: a.lugar };
@@ -1115,6 +1139,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       }
     } catch (e) { /* sin festivos: se pinta como siempre */ }
 
+    acts = acts.filter(function (a) { return !(a.fuente === 'natacion' && a.festivo && a.mio && espFechas[a.fecha]); });
     ACTIVIDADES = juntarEntrenos(acts);
     ACTIVIDADES.forEach(function (a, i) { a.i = i; a.clave = a.fuente + '|' + a.id + '|' + a.fecha; });
     fundirCompeticiones();
