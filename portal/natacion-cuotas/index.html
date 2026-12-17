@@ -476,7 +476,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   function cab(){
     var t = S.tipo === 'Escuela' ? 'Escuela de natación' : S.tipo === 'Máster' ? 'Natación · adultos y máster' : 'Natación';
     return '<div class="cu-cab"><div class="cu-eyebrow">' + esc(t) + '</div><h1>Cuotas y cobros</h1>' +
-      '<p>La cuota de cada nadador y su enlace para pagarla (tarjeta o IBAN, la eligen ellos). <b>Desde aquí no sale ningún correo</b>: el enlace lo mandas tú (copiar o WhatsApp).</p></div>';
+      '<p>La cuota de cada nadador y su enlace para domiciliarla con su IBAN (la tarjeta, solo si la piden). <b>Desde aquí no sale ningún correo</b>: el enlace lo mandas tú (copiar o WhatsApp).</p></div>';
   }
   function filtrosHtml(){
     var L = S.lista || [];
@@ -842,7 +842,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (x.cobro_id){
       var det = eur(x.cobro_importe) + ' ' + textoPer(x.cobro_periodicidad) +
         (x.cobro_inicio ? ' desde ' + mesAnio(x.cobro_inicio) : '') + (x.cobro_fin ? ' hasta ' + mesAnio(x.cobro_fin) : '') +
-        (x.cobro_metodo === 'tarjeta' ? ' · con tarjeta' : x.cobro_metodo === 'mes_a_mes' ? (esTransf(x) ? ' · por transferencia (le llega cada ' + (x.cobro_periodicidad === 'trimestral' ? 'trimestre' : 'mes') + ' un correo con el IBAN; cuando mande el justificante, «Ha pagado»)' : ' · mes a mes (aviso por correo cada ' + (x.cobro_periodicidad === 'trimestral' ? 'trimestre' : 'mes') + ')') : '') +
+        (x.cobro_metodo === 'tarjeta' ? ' · con tarjeta' : x.cobro_metodo === 'ambos' ? ' · tarjeta o IBAN' : x.cobro_metodo === 'mes_a_mes' ? (esTransf(x) ? ' · por transferencia (le llega cada ' + (x.cobro_periodicidad === 'trimestral' ? 'trimestre' : 'mes') + ' un correo con el IBAN; cuando mande el justificante, «Ha pagado»)' : ' · mes a mes (aviso por correo cada ' + (x.cobro_periodicidad === 'trimestral' ? 'trimestre' : 'mes') + ')') : '') +
         (x.cobro_cargo_inicial ? ' · primer cargo ' + eur(x.cobro_cargo_inicial) : '');
       h += '<div class="cu-cobro-det" style="margin-top:0">' + esc(det) + '</div>';
     }
@@ -862,6 +862,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (x.cobro_id && x.cobro_estado !== 'cancelada' && !sitAbiertas(id).length) h += '<button type="button" class="cu-btn peq sec" data-baja-directa="' + esc(id) + '">Dar de baja</button>';
     if (x.codigo){
       h += '<button type="button" class="cu-btn peq sec" data-ficha=""' + esc(id) + '">Abrir su ficha</button>';
+    }
+    // 581 · enlace sin activar: solo IBAN (por defecto) ↔ tarjeta o IBAN (excepción, si la piden). Mismo enlace.
+    if (x.cobro_id && x.cobro_estado === 'pendiente' && x.cobro_anulable && (x.cobro_metodo === 'sepa' || x.cobro_metodo === 'ambos')){
+      h += x.cobro_metodo === 'sepa'
+        ? '<button type="button" class="cu-btn peq sec" data-metodo="' + esc(id) + '" data-m="ambos">Dejar que pague con tarjeta</button>'
+        : '<button type="button" class="cu-link" data-metodo="' + esc(id) + '" data-m="sepa">Solo domiciliación (IBAN)</button>';
     }
     // 542 · pasar a transferencia: enlaces sin activar o cuotas «mes a mes».
     if (x.cobro_id && (x.cobro_metodo === 'mes_a_mes' || (x.cobro_estado === 'pendiente' && x.cobro_anulable))){
@@ -922,6 +928,23 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     pintarFila(id); toast('Cuota guardada: ' + eur(imp) + ' ' + textoPer(ed.per));
   }
 
+  // ---------- 581 · solo IBAN ↔ tarjeta o IBAN (enlace sin activar) ----------
+  function formaOk(v){ return v === 'mes_a_mes' || v === 'ambos' ? v : 'sepa'; }
+  async function cambiarMetodo(id, m, btn){
+    var x = porId(id); if (!x || !x.cobro_id) return;
+    var txt = m === 'ambos'
+      ? '¿' + nombreDe(x) + ' puede pagar con tarjeta?\n\nSu mismo enlace dejará elegir tarjeta o IBAN. Úsalo solo si lo ha pedido.'
+      : '¿' + nombreDe(x) + ' vuelve a solo domiciliación?\n\nSu mismo enlace pedirá solo el IBAN.';
+    if (!confirm(txt)) return;
+    if (btn) btn.disabled = true;
+    var r = await sb.rpc('natacion_cobro_metodo', { p_cuota: x.cobro_id, p_metodo: m });
+    if (btn) btn.disabled = false;
+    if (r.error){ toast(humano(r.error, 'cambiar cómo se paga')); return; }
+    x.cobro_metodo = m;
+    pintarFila(id);
+    toast(m === 'ambos' ? 'Hecho: su enlace deja elegir tarjeta o IBAN.' : 'Hecho: su enlace pide solo el IBAN.');
+  }
+
   // ---------- 542 · transferencia ----------
   async function pasarTransf(id, si){
     var x = porId(id); if (!x || !x.cobro_id) return;
@@ -975,7 +998,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       inicio: mesSiguiente(hoy), fin: FIN_TEMPORADA,
       mitad: false, alta: hoy, socio: !!x.es_socio,
       ref: '', refTocada: false, cargo: '', cargoTocado: false,
-      forma: 'ambos',   // 431: 'ambos' = se cobra solo (tarjeta o IBAN) · 'mes_a_mes' = aviso y paga cada mes
+      forma: 'sepa',    // 581 (17-dic-2026): por defecto SOLO IBAN · 'ambos' = tarjeta o IBAN (excepción, si la piden) · 'mes_a_mes' = aviso y paga cada mes
       enviando: false, err: null, hecho: null,
       fam: familiaDe(x), puesto: 1, dto: null
     };
@@ -1081,7 +1104,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     return h;
   }
   function datosHecho(){
-    return F ? { importe: num(F.importe), per: F.per, inicio: F.inicio, fin: F.fin, cargo: cargoFinal(), metodo: F.forma === 'mes_a_mes' ? 'mes_a_mes' : 'ambos' } : {};
+    return F ? { importe: num(F.importe), per: F.per, inicio: F.inicio, fin: F.fin, cargo: cargoFinal(), metodo: formaOk(F.forma) } : {};
   }
   // Nº de cobros como los hará Stripe (mig 429): si empieza un mes que viene, el
   // primero es el día 5 de ese mes; si empieza este mes, uno hoy (el periodo en
@@ -1145,7 +1168,9 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
           '<button type="button" class="cu-btn" data-copiar-msg-hecho>Copiar mensaje</button></div>' +
         (F.forma === 'mes_a_mes'
           ? '<div class="cu-info">No se ha mandado ningún correo de este primer recibo: el enlace lo mandas tú. Cuando pague, aquí saldrá como pagado. Los siguientes le llegarán solos por correo cada ' + (F.per === 'trimestral' ? 'trimestre' : 'mes') + '.</div>'
-          : '<div class="cu-info">No se ha mandado ningún correo. Cuando ' + (x.tipo === 'Escuela' ? 'la familia' : 'el nadador') + ' abra el enlace y ponga su tarjeta o su IBAN (lo elige ' + (x.tipo === 'Escuela' ? 'ella' : 'él') + '), aquí pasará a «Activa» (tarjeta) o «En camino» (IBAN, el banco tarda unos días).</div>') +
+          : F.forma === 'ambos'
+          ? '<div class="cu-info">No se ha mandado ningún correo. Cuando ' + (x.tipo === 'Escuela' ? 'la familia' : 'el nadador') + ' abra el enlace y ponga su tarjeta o su IBAN (lo elige ' + (x.tipo === 'Escuela' ? 'ella' : 'él') + '), aquí pasará a «Activa» (tarjeta) o «En camino» (IBAN, el banco tarda unos días).</div>'
+          : '<div class="cu-info">No se ha mandado ningún correo. Cuando ' + (x.tipo === 'Escuela' ? 'la familia' : 'el nadador') + ' abra el enlace y ponga su IBAN, aquí pasará a «En camino» (el banco tarda unos días) y después a «Activa».</div>') +
         '<div class="cu-acc"><button type="button" class="cu-btn sec" data-cerrar>Cerrar</button></div>';
       velo.innerHTML = h + '</div></div>';
       return;
@@ -1164,11 +1189,14 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       '</div>' +
       (x.tipo === 'Máster' ? '<label class="cu-switch"><input type="checkbox" data-f="socio"' + (F.socio ? ' checked' : '') + '> Es socio/a del club <small style="font-weight:500;color:var(--texto-suave)">(' + (x.es_socio ? 'su ficha dice que sí' : 'su ficha dice que no') + ')</small></label>' : '') +
       '<div class="cu-campo" style="margin:4px 0 10px"><label for="f-forma">Cómo paga</label><select id="f-forma" data-f="forma">' +
-        '<option value="ambos"' + (F.forma === 'ambos' ? ' selected' : '') + '>Se cobra solo — tarjeta o IBAN guardados (recomendado)</option>' +
+        '<option value="sepa"' + (F.forma === 'sepa' ? ' selected' : '') + '>Se cobra solo — domiciliación con su IBAN (recomendado)</option>' +
+        '<option value="ambos"' + (F.forma === 'ambos' ? ' selected' : '') + '>Excepción — puede elegir tarjeta o IBAN (solo si lo pide)</option>' +
         '<option value="mes_a_mes"' + (F.forma === 'mes_a_mes' ? ' selected' : '') + '>Mes a mes — le llega un aviso y paga cada vez</option></select>' +
         '<span class="ayuda">' + (F.forma === 'mes_a_mes'
           ? 'No deja la tarjeta guardada: cada ' + (F.per === 'trimestral' ? 'trimestre' : 'mes') + ' le llega un correo el día 1 con un enlace para pagar con tarjeta antes del 5 (y un recordatorio si no paga).'
-          : 'Elige en el enlace tarjeta o IBAN; se queda guardado y se cobra solo el día 5.') + '</span></div>' +
+          : F.forma === 'ambos'
+          ? 'Solo si lo ha pedido: en el enlace elige tarjeta o IBAN; se queda guardado y se cobra solo el día 5.'
+          : 'En el enlace pone su IBAN (no se le ofrece tarjeta); queda domiciliada y se cobra sola el día 5.') + '</span></div>' +
       '<label class="cu-switch"><input type="checkbox" data-f="mitad"' + (F.mitad ? ' checked' : '') + '> ¿Empieza a mitad de mes?</label>';
     if (F.mitad){
       var hoy = partes(hoyISO()), min = ymd(hoy.y, hoy.m, 1);
@@ -1224,7 +1252,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       p_fin: F.fin,
       p_cargo_inicial: F.mitad ? cargo : null,
       p_cargo_concepto: F.mitad ? conceptoCargo() : null,
-      p_metodo: F.forma === 'mes_a_mes' ? 'mes_a_mes' : 'ambos',
+      p_metodo: formaOk(F.forma),
       // queda escrito en la cuota por qué paga menos
       p_descuento: (F.fam.length && F.dto > 0 && dtoQueCuadra() === F.dto)
         ? Math.round(F.dto * 100) + ' % (' + (F.dto >= 0.4 ? '3º o más' : '2º') + ' de la familia, con ' + F.fam.map(nombreDe).join(', ') + ')' : null
@@ -1278,7 +1306,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       }
     }
     else if (k === 'cargo'){ F.cargo = t.value; F.cargoTocado = true; }
-    else if (k === 'forma'){ F.forma = t.value === 'mes_a_mes' ? 'mes_a_mes' : 'ambos'; }
+    else if (k === 'forma'){ F.forma = formaOk(t.value); }
     F.err = null;
     pintarForm();
   }
@@ -1297,6 +1325,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if ((b = t.closest('[data-rango]'))){ var rg = rango(b.getAttribute('data-rango')); S.exp.desde = rg[0]; S.exp.hasta = rg[1]; pintarExp(); return; }
     if ((b = t.closest('[data-exportar]'))){ if (!S.exp.cargando) exportar(); return; }
     if ((b = t.closest('[data-importe]'))){ cambiarImporte(b.getAttribute('data-importe'), b); return; }
+    if ((b = t.closest('[data-metodo]'))){ cambiarMetodo(b.getAttribute('data-metodo'), b.getAttribute('data-m'), b); return; }
     if ((b = t.closest('[data-baja-directa]'))){ bajaDirecta(b.getAttribute('data-baja-directa'), b); return; }
     if ((b = t.closest('[data-sit-form-abrir]'))){ S.sitForm[b.getAttribute('data-sit-form-abrir')] = true; pintarFila(b.getAttribute('data-sit-form-abrir')); return; }
     if ((b = t.closest('[data-sit-form-cerrar]'))){ delete S.sitForm[b.getAttribute('data-sit-form-cerrar')]; pintarFila(b.getAttribute('data-sit-form-cerrar')); return; }
