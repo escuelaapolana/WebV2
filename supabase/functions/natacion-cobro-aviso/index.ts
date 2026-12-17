@@ -27,6 +27,7 @@
 // MIG 537 · DÍA 21 ({ aviso21: true }, cron del 21 a las 9:00): correo a TODAS las familias
 //   que pagan por la app. Activadas que cobran el día 5 que viene → aviso de cobro; enlaces sin
 //   activar (con plaza) → «actívala antes del día 5». No repite (cuotas_entreno.aviso21_mes).
+//   (580: el «cómo se paga» de ese correo sigue el método de la cuota: sepa → solo IBAN.)
 //   { aviso21: true, simular: true } solo lista; con prueba + a, un ejemplo de cada a ese correo.
 //
 // MIG 542 · TRANSFERENCIA: si la cuota «mes a mes» tiene transferencia=true, el correo del recibo
@@ -198,8 +199,15 @@ function correoTransf(x: { nadador: string; conceptoBanco: string; concepto: str
 }
 
 // MIG 537 · Correo del día 21 a quien tiene el enlace SIN ACTIVAR: «actívala antes del día 5».
-function correo21Pendiente(x: { nadador: string; importe: number; periodicidad: string | null; cargo: number | null; cargoConcepto: string | null; dia5: string; enlace: string }) {
+function correo21Pendiente(x: { nadador: string; importe: number; periodicidad: string | null; cargo: number | null; cargoConcepto: string | null; dia5: string; enlace: string; metodo?: string | null }) {
   const [, m, d] = x.dia5.split("-").map(Number);
+  // Mig 580 (17-dic-2026) · cómo se paga, según la cuota: las que vienen de SportMember van
+  // SOLO con IBAN (la tarjeta es una excepción interna y no se ofrece).
+  const sepa = x.metodo === "sepa", tarjeta = x.metodo === "tarjeta";
+  const comoHtml = sepa ? "Se paga por domiciliación bancaria: pones tu cuenta (IBAN) <b>una sola vez</b> y después se cobra sola."
+    : tarjeta ? "Se paga con tarjeta: se pone <b>una sola vez</b> y después se cobra sola."
+    : "Se paga con tarjeta o con cuenta bancaria (IBAN): se pone <b>una sola vez</b> y después se cobra sola.";
+  const comoTxt = sepa ? "con tu IBAN, una sola vez" : tarjeta ? "con tarjeta, una sola vez" : "tarjeta o IBAN, una sola vez";
   const dia = `${d} de ${MESES[m - 1]}`;
   const cada = x.periodicidad === "trimestral" ? "al trimestre" : x.periodicidad === "anual" ? "al año" : "al mes";
   const fila = (k: string, v: string) => `<tr><td style="padding:7px 12px;color:#71717a;white-space:nowrap;font-size:14px">${escH(k)}</td><td style="padding:7px 12px;color:#18181b;font-size:15px"><b>${escH(v)}</b></td></tr>`;
@@ -222,12 +230,12 @@ function correo21Pendiente(x: { nadador: string; importe: number; periodicidad: 
           </td></tr></table>
       </td></tr>
       <tr><td style="padding:12px 24px 22px 24px">
-        <p style="margin:0 0 8px;color:#3f3f46;line-height:1.6">Se paga con tarjeta o con cuenta bancaria (IBAN): se pone <b>una sola vez</b> y después se cobra sola.</p>
+        <p style="margin:0 0 8px;color:#3f3f46;line-height:1.6">${comoHtml}</p>
         <p style="margin:0;color:#71717a;font-size:13px;line-height:1.5">Si ya la has activado, ignora este correo. ¿Alguna dificultad? Contesta a este correo y te ayudamos.</p>
       </td></tr>
     </table>
   </td></tr></table></body></html>`;
-  const texto = `Falta activar la cuota de natación de ${x.nadador} (${eur(x.importe)} ${cada}). Las cuotas se cobran el día 5 de cada mes: actívala antes del ${dia} en ${x.enlace} (tarjeta o IBAN, una sola vez). Si ya lo has hecho, ignora este correo.`;
+  const texto = `Falta activar la cuota de natación de ${x.nadador} (${eur(x.importe)} ${cada}). Las cuotas se cobran el día 5 de cada mes: actívala antes del ${dia} en ${x.enlace} (${comoTxt}). Si ya lo has hecho, ignora este correo.`;
   return { html, texto, asunto: `Falta activar la cuota de natación de ${x.nadador} · antes del ${dia}` };
 }
 
@@ -286,7 +294,7 @@ async function aviso21(cuerpo: Record<string, unknown>) {
     if (simular) { pendientes.push({ nadador, se_enviaria: true }); continue; }
     const c = correo21Pendiente({ nadador, importe: Number(q.importe_cent) || 0, periodicidad: q.periodicidad,
       cargo: Number(q.cargo_inicial_cent) || null, cargoConcepto: q.cargo_inicial_concepto ?? null, dia5,
-      enlace: `https://atletismoapolana.com/entreno/cuota/?t=${q.token}&m=1` });
+      enlace: `https://atletismoapolana.com/entreno/cuota/?t=${q.token}&m=1`, metodo: q.metodo ?? null });
     const ok = await enviar(prueba ? a : String(q.email), c);
     if (prueba) { ejemploPend = true; pendientes.push({ nadador, ejemplo: ok }); continue; }
     if (ok) await marcar(q.id);
