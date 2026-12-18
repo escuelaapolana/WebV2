@@ -117,6 +117,7 @@
     });
     var t = det.totales || {};
     aoa.push([]); aoa.push(['TOTAL', '', '', '', '', (t.lineas || 0) + ' cobros', t.importe, t.comision, t.neto, '', fechaPayout]);
+    if (det.importe_banco != null) aoa.push(['INGRESADO EN EL BANCO', '', '', '', '', '', '', '', det.importe_banco, '', fechaPayout]);
     var ws = X.utils.aoa_to_sheet(aoa);
     ws['!cols'] = [{wch:26},{wch:14},{wch:26},{wch:12},{wch:22},{wch:30},{wch:10},{wch:10},{wch:11},{wch:13},{wch:13}];
     var wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Payout');

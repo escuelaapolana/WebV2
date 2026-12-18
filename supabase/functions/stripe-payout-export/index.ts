@@ -97,8 +97,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const po = await stripe(`payouts/${payout}`).catch(() => null);
       const fechaLlegada = po ? fISO(po.arrival_date) : null;
 
-      const d = await stripe(`balance_transactions?payout=${payout}&limit=100&expand[]=data.source`);
-      const txns = (d.data ?? []).filter((t: any) => t.type !== "payout");
+      // 18-dic-2026 · PAGINADO: antes se pedían solo los 100 primeros movimientos y en
+      // payouts grandes (el del 30-nov) faltaban cobros → no cuadraba con el banco.
+      const todos: any[] = [];
+      let despues = "";
+      for (let pag = 0; pag < 50; pag++) {
+        const d = await stripe(`balance_transactions?payout=${payout}&limit=100&expand[]=data.source${despues ? `&starting_after=${despues}` : ""}`);
+        const lote = d.data ?? [];
+        todos.push(...lote);
+        if (!d.has_more || !lote.length) break;
+        despues = lote[lote.length - 1].id;
+      }
+      const txns = todos.filter((t: any) => t.type !== "payout");
 
       // Recoger clientes y correos para cruzar con la base
       const customers = new Set<string>(), emails = new Set<string>();
@@ -188,6 +198,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       }
       return responder({
         ok: true, payout, fecha_llegada: fechaLlegada,
+        importe_banco: po ? eur(po.amount) : null,   // lo que llega al banco (para comprobar que cuadra)
         totales: { importe: eur(bruto), comision: eur(comision), neto: eur(neto), lineas: lineas.length },
         lineas,
       }, 200, origen);
