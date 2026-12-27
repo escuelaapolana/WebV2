@@ -21,6 +21,7 @@
 <script src="../../assets/js/db.js?v=23b94e46" defer></script>
 <script src="../../assets/js/portal-auth.js?v=9b26e8d4"></script>
 <script src="../../assets/js/academia-carga.js?v=89570904&v=1" defer></script>
+<script src="../../assets/js/apuntar-series.js?v=aba422b4&v=1" defer></script>
 <script src="../../assets/js/academia-analisis.js?v=51bb5b76&v=1" defer></script>
 <script src="../../assets/js/academia-ecos.js?v=096b2ecb" defer></script>
 <script src="../../assets/js/portal-tabbar.js?v=f353584b" defer></script>
@@ -183,6 +184,7 @@
   .ac-bl li .ex{ color:var(--t3); font-size:13px; }
   .ac-bl li .det{ display:block; color:var(--t3); font-size:13px; }
   .ac-bl li .hz{ display:inline-block; margin-left:6px; font-size:12px; font-weight:600; color:#2F6A3D; background:#EAF3EC; border-radius:6px; padding:0 6px; }
+  .ac-bl li .hz mark{ background:#FBE7C2; color:#7A4B00; border-radius:4px; padding:0 3px; }
   .ac-bl .pie{ color:var(--t3); font-size:13px; margin-top:3px; font-style:italic; }
   .ac-dif2 > summary{ cursor:pointer; color:var(--azul,#2F6FA8); font-weight:600; }
   .ac-menos{ background:#FBEDE8; color:#8F3F24; text-decoration:line-through; padding:2px 5px; border-radius:4px; display:block; margin-top:4px; font-size:13.5px; }
@@ -1859,15 +1861,28 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     return '<div class="ac-plan">'+bl.map(function(b){
       return '<div class="ac-bl">'+(b.etiqueta?'<b>'+esc(b.etiqueta)+'</b>':'')+(b.nota_cab?'<div class="pie">'+esc(b.nota_cab)+'</div>':'')+
         '<ul>'+(b.filas||[]).map(function(f){
-          var p = filaPartes(f), m = marcaFila(tr[f.id]);
-          return '<li>'+esc(p.main)+(p.extra?' <span class="ex">· '+esc(p.extra)+'</span>':'')+(m?'<span class="hz">'+esc(m)+'</span>':'')+(p.det?'<span class="det">'+esc(p.det)+'</span>':'')+'</li>';
+          var p = filaPartes(f), m = marcaFila(tr[f.id], f, b);
+          return '<li>'+esc(p.main)+(p.extra?' <span class="ex">· '+esc(p.extra)+'</span>':'')+(m?'<span class="hz'+(m.cambio?' cam':'')+'">'+m.html+'</span>':'')+(p.det?'<span class="det">'+esc(p.det)+'</span>':'')+'</li>';
         }).join('')+'</ul>'+(b.nota_pie?'<div class="pie">'+esc(b.nota_pie)+'</div>':'')+'</div>';
     }).join('')+'</div>';
   }
-  function marcaFila(t){
+  /* Lo que apuntó en esa línea. Con los cuadros de kilos y tiempos
+     (assets/js/apuntar-series.js) se lee serie a serie y sale en ámbar lo que
+     cambió respecto al plan; lo apuntado de la forma anterior, como siempre. */
+  function marcaFila(t, f, b){
+    var v = marcaFilaTxt(t); if (!v) return null;
+    if (window.APOLANA_APUNTAR && f && (t.medida==='peso_reps' || (t.medida==='tiempo' && (t.series||[]).length>1))){
+      try {
+        var q = APOLANA_APUNTAR.leer(f.ejercicio, b && b.etiqueta), x = q && APOLANA_APUNTAR.resumen(q, t);
+        if (x && !x.vacio) return x;
+      } catch(e){}
+    }
+    return { html:esc(v), cambio:false };
+  }
+  function marcaFilaTxt(t){
     if (!t || typeof t!=='object') return '';
     var vals = (t.tiempos||[]).filter(function(v){ return v!=null && v!=='' && v!=='hecha' && v!==true; });
-    if (vals.length) return vals.join(' · ')+(t.unidad?' '+t.unidad:'');
+    if (vals.length) return vals.join(' · ')+(t.unidad && t.medida!=='peso_reps'?' '+t.unidad:'');
     var hechas = (t.series||[]).filter(function(x){ return x && x.hecha; }).length;
     if (hechas || (t.tiempos||[]).indexOf('hecha')!==-1) return '✓ hecho';
     return '';
@@ -2023,12 +2038,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       if (rpeTxt(r)) datos.push(rpeTxt(r));
       if (r.duracion_min) datos.push(r.duracion_min+'′');
       var mol = molestiaTxt(r); datos.push(mol ? mol.charAt(0).toUpperCase()+mol.slice(1) : 'sin molestias');
-      var tiempos = r.tiempos_reales && typeof r.tiempos_reales==='object' && Object.keys(r.tiempos_reales).some(function(k){ var t=r.tiempos_reales[k]; return t && t.tiempos && t.tiempos.some(function(v){ return v && v!=='hecha'; }); });
+      var tiempos = r.tiempos_reales && typeof r.tiempos_reales==='object' && Object.keys(r.tiempos_reales).some(function(k){ var t=r.tiempos_reales[k]; return t && t.medida!=='peso_reps' && t.tiempos && t.tiempos.some(function(v){ return v && v!=='hecha'; }); });
       h += '<div class="ac-sec"><b class="r">Lo que hizo · respondió la versión '+(r.version_vista||'?')+'</b>'+esc(datos.join(' · '))+
         (r.nota_no_hecho?'<div class="ac-cita">'+esc(r.nota_no_hecho)+'</div>':'')+
         (r.notas_atleta?'<div class="ac-cita">«'+esc(r.notas_atleta)+'»</div>':'')+
         (r.molestias && !/^(no|ninguna|nada)\.?$/i.test(String(r.molestias).trim())?'<div class="ac-cita">Molestias: «'+esc(r.molestias)+'»</div>':'')+
-        (r.marcas_texto?'<div style="margin-top:6px;white-space:pre-wrap">'+esc(r.marcas_texto)+'</div>':'')+tramosAtletaHTML(s, r)+
+        (r.marcas_texto?'<div style="margin-top:6px;white-space:pre-wrap"><b>Lo que ha escrito:</b> '+esc(r.marcas_texto)+'</div>':'')+tramosAtletaHTML(s, r)+
         (tiempos?'<div class="nota">Tiempos apuntados por el atleta · método: no consta.</div>':'')+
         '<div class="nota">Enviado el '+fechaHora(r.created_at)+(r.corregido_veces?' · corregido '+plural(r.corregido_veces,'vez','veces'):'')+'. '+esc(GARANTIA[r.version_garantia]||'')+'</div>'+
         // Datos antiguos: la limitación de correspondencia con el plan, siempre a la vista
