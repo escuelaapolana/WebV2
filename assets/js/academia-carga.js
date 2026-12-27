@@ -377,7 +377,14 @@
           if (a.recuperacion) return false;
           if (x.alcance === 'fila' || x.alcance === 'bloque' && (x.bloque == null || +x.bloque === a.bloque)) return true;
           if (x.alcance === 'serie') return +x.serie === a.bloque;
-          if (x.alcance === 'repeticion') return x.serie != null ? (+x.serie === a.bloque && +x.repeticion === a.rep) : +x.repeticion === a.seq;
+          if (x.alcance === 'repeticion') {
+            if (x.serie == null) return +x.repeticion === a.seq;
+            if (+x.serie !== a.bloque) return false;
+            // La repetición es la posición dentro del bloque (300+150: 1 y 2). «Serie 2» sin repetición
+            // es como se apunta un 3x80 en pista: vale si ese bloque es una sola carrera.
+            var enB = oblig.filter(function(q){ return q.bloque === a.bloque; });
+            return x.repeticion == null ? enB.length === 1 && enB[0] === a : a.opcional ? +x.repeticion === a.rep : enB.indexOf(a) === +x.repeticion - 1;
+          }
           return false;
         });
         T.forEach(function(x){
