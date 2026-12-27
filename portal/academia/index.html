@@ -77,6 +77,10 @@
   .ac-cs:focus-visible{ outline:2px solid var(--ac); outline-offset:1px; }
   .ac-cs.borr{ border-style:dashed; border-color:#9AAAD0; }
   .ac-cs .mo{ display:block; font-size:11px; font-weight:700; color:var(--t3); text-transform:uppercase; letter-spacing:.05em; }
+  /* carga prevista del día, 1 a 5: un solo tono, de claro a oscuro */
+  .ac-cg{ display:inline-block; white-space:nowrap; font-size:11.5px; font-weight:600; line-height:1.4; border-radius:6px; padding:1px 6px; margin:0 0 3px; }
+  .ac-cg1{ background:#EEF1F8; color:#34478A; } .ac-cg2{ background:#DCE3F3; color:#2F4080; } .ac-cg3{ background:#BCC8E6; color:#22305F; }
+  .ac-cg4{ background:#4F69AE; color:#fff; } .ac-cg5{ background:#24356B; color:#fff; }
   .ac-cs .ti{ display:block; font-weight:700; color:var(--navy); line-height:1.25; font-size:13.5px; }
   /* Lo prioritario de la casilla: series, ritmos, recuperaciones y calzado,
      una línea por fila del plan (la exigencia va en el detalle). */
@@ -977,10 +981,12 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     return dos.length ? 'Fatiga '+dos.join(' · ') : '';
   }
   var COLS_RE = 'id,sesion_id,atleta_id,estado,completado_pct,nota,sesion_version,autor_perfil_id,actualizado_en';
+  // Desde este día la carga (1 a 5) la elige el entrenador. Antes, la base ponía «Carga» sola.
+  var CARGA_DESDE = '2026-12-28';
   async function cargar(){
     var G = ST.g.grupo_id, R = rango();
     var res = await Promise.all([
-      sb.from('sesiones').select('id,fecha,hora,momento,clase_dia,publicada,version,titulo,objetivo,exigencia,exigencia_neuro,exigencia_meta,bloques,atletas_ids,duracion_min,archivada_en,sustituye_a,nota_razonamiento,updated_at')
+      sb.from('sesiones').select('id,fecha,hora,momento,clase_dia,publicada,version,titulo,papel_dia,objetivo,exigencia,exigencia_neuro,exigencia_meta,bloques,atletas_ids,duracion_min,archivada_en,sustituye_a,nota_razonamiento,updated_at')
         .eq('grupo_id', G).gte('fecha', R.desde).lte('fecha', R.hasta),
       sb.from('atletas').select('id,nombre,apellidos,nombre_corto,pruebas_principales,estado').eq('grupo_id', G),
       sb.from('grupos_trabajo').select('id,fecha,nombre,orden,nota').eq('grupo_id', G).gte('fecha', R.desde).lte('fecha', R.hasta).order('orden'),
@@ -988,6 +994,11 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
         .eq('estado','pendiente').eq('sesiones.grupo_id', G).order('creada_en')
     ]);
     for (var i=0;i<res.length;i++){ if (res[i].error) throw res[i].error; }
+    // A quién se le está eligiendo la carga: quien tenga alguna distinta de «Carga», que es
+    // la que la base pone sola. A los demás no se les enseña un 4 que nadie ha decidido.
+    var rc = await sb.from('sesiones').select('atletas_ids').eq('grupo_id', G).gte('fecha', CARGA_DESDE).is('archivada_en', null)
+      .in('papel_dia', ['recuperacion','activacion','ajuste','impacto']).order('fecha', { ascending:false }).limit(500);
+    var conCarga = {}; (rc.data||[]).forEach(function(x){ (x.atletas_ids||[]).forEach(function(id){ conCarga[id]=1; }); });
     var ses = res[0].data||[], atl = res[1].data||[], gts = res[2].data||[];
     REVS = res[3].data||[];
     var sids = ses.map(function(s){ return s.id; });
@@ -1007,7 +1018,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
       sids.length ? enTrozos(sids, function(ids){ return sb.from('academia_discrepancias').select('id,dato_id,valor_entrenador,valor_atleta,referencia,nota,resuelto_por,resuelto_en').in('sesion_id', ids); }) : []
     ]);
     if (r2[3].error) throw r2[3].error;
-    D = { desde:R.desde, hasta:R.hasta, ses:ses, atl:atl, reg:{}, aus:r2[1], gt:gts, gtm:r2[2], sesPorId:{}, sust:{}, seg:{}, regEnt:{}, asis:{}, les:[], abiertos:[], toma:r2[5]||[], disc:r2[6]||[] };
+    D = { desde:R.desde, hasta:R.hasta, ses:ses, atl:atl, reg:{}, aus:r2[1], gt:gts, gtm:r2[2], sesPorId:{}, sust:{}, seg:{}, regEnt:{}, asis:{}, les:[], abiertos:[], toma:r2[5]||[], disc:r2[6]||[], conCarga:conCarga };
     if ((ST.vista==='feedback' || ST.vista==='ficha') && aids.length){
       D.notas = await enTrozos(aids, function(ids){ return sb.from('notas_atleta').select('id,atleta_id,fecha,texto,created_at').in('atleta_id', ids).gte('fecha', R.desde).lte('fecha', R.hasta); });
     }
@@ -1153,6 +1164,15 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (ol.indexOf(tl)!==-1) return o;
     return o+' · '+t;
   }
+  /* CARGA PREVISTA DEL DÍA, de 1 a 5 (Andrés, 22-dic-2026). Sale del «papel del
+     día», que ya usaba esos cinco nombres. Solo se enseña si alguien la ha elegido
+     (ver CARGA_DESDE y D.conCarga en cargar()). */
+  var CARGA_N = { recuperacion:[1,'Recuperación'], activacion:[2,'Activación'], ajuste:[3,'Ajuste'], carga:[4,'Carga'], impacto:[5,'Impacto'] };
+  function cargaDia(s){
+    if (s.clase_dia!=='entreno' || s.fecha < CARGA_DESDE || !(s.atletas_ids||[]).some(function(id){ return D.conCarga && D.conCarga[id]; })) return null;
+    return CARGA_N[s.papel_dia] || null;
+  }
+  function cargaChip(s){ var c = cargaDia(s); return c ? '<span class="ac-cg ac-cg'+c[0]+'" title="Carga prevista: '+c[0]+' de 5"><b>'+c[0]+'</b> '+c[1]+'</span>' : ''; }
   /* En la casilla, corta: «Exigencia alta · neuromuscular» (el nivel de cada
      componente solo si difiere del global). El detalle lleva la completa. */
   function exigCorta(s){
@@ -1232,7 +1252,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var lineas = pr.slice(0, MAXL).map(function(x){ return '<span class="ln">'+nb(esc(x))+'</span>'; }).join('')+
       (pr.length>MAXL ? '<span class="mas">+'+(pr.length-MAXL)+' más en el detalle</span>' : '');
     return '<button type="button" class="ac-cs'+(s.publicada?'':' borr')+sel+'"'+data+'>'+(mo?'<span class="mo">'+esc(mo)+'</span>':'')+
-      '<span class="ti">'+nb(esc(tituloDe(s)))+'</span>'+
+      cargaChip(s)+'<span class="ti">'+nb(esc(tituloDe(s)))+'</span>'+
       (pr.length ? '<span class="l2">'+lineas+'</span>' : '')+
       e.tags+'</button>';
   }
@@ -1900,7 +1920,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var s = D.sesPorId[sid];
     if (!s){
       // p. ej. una revisión pendiente de otro día: se trae esa sesión sola
-      var rs = await sb.from('sesiones').select('id,fecha,hora,momento,clase_dia,publicada,version,titulo,objetivo,exigencia,exigencia_neuro,exigencia_meta,bloques,atletas_ids,duracion_min,archivada_en,sustituye_a,nota_razonamiento,updated_at').eq('id', sid).maybeSingle();
+      var rs = await sb.from('sesiones').select('id,fecha,hora,momento,clase_dia,publicada,version,titulo,papel_dia,objetivo,exigencia,exigencia_neuro,exigencia_meta,bloques,atletas_ids,duracion_min,archivada_en,sustituye_a,nota_razonamiento,updated_at').eq('id', sid).maybeSingle();
       if (rs.error || !rs.data){ avisar('No se encuentra esa sesión.', true); return; }
       s = D.sesPorId[sid] = rs.data;
       var rr = await sb.from('registros_sesion').select(COLS_REG).eq('sesion_id', sid);
@@ -1981,7 +2001,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     else if (!s.archivada_en && s.clase_dia==='entreno' && !FB) h += '<div style="margin-top:8px"><button type="button" class="ac-link" data-aus="1">Marcar ausencia de '+esc(a._n)+' este día</button><div id="ac-aus-f" hidden></div></div>';
 
     // Intención (objetivo y exigencia prevista)
-    h += '<div class="ac-sec"><b class="r">Intención</b>'+
+    h += '<div class="ac-sec"><b class="r">Intención</b>'+cargaChip(s)+(cargaDia(s)?'<br>':'')+
       (s.objetivo||exigTxt(s) ? esc(s.objetivo||'Sin objetivo')+(exigTxt(s)?' · <span style="color:var(--t2)">'+esc(exigTxt(s))+'</span>':'') : '<span style="color:var(--t3)">Sin objetivo ni exigencia prevista.</span>')+
       (s.archivada_en || s.clase_dia==='descanso' ? '' : ' <button type="button" class="ac-link" data-int="1">Editar</button>')+
       '<div id="ac-int-f" hidden></div></div>';
