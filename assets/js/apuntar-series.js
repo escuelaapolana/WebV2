@@ -219,11 +219,11 @@
     } else {
       var i=0, larga=p.obj>=60, ej=larga?escribir(Math.round(p.obj)+0.5,1):escribir(p.obj,2);
       h='<div class="ap-nom">'+esc(p.nom)+'</div><div class="ap-plan">'+planHTML(p)+'</div>'+
-        '<p class="ap-ay">Escribe solo los números: '+ej.replace(/\D/g,'')+' es '+ej+'</p>';
+        '<p class="ap-ay">'+(larga?'Escribe '+ej.replace(/\D/g,'')+' y sale '+ej:'Con coma o sin ella: '+ej+' o '+ej.replace(/\D/g,''))+'</p>';
       p.gr.forEach(function(gr){
         h+=(gr.g?'<div class="ap-gt">'+gr.g+'</div>':'')+'<div class="ap-cas">';
         for(var j=0;j<gr.n;j++,i++){ var o=O[i]||NADA;
-          h+='<label class="ap-t'+(o.tiempo?' con':'')+'"><span class="ap-ti">'+(j+1)+'ª</span><input data-ap-t data-i="'+i+'" inputmode="numeric" autocomplete="off" value="'+esc(o.tiempo)+'" placeholder="'+(larga?'0:00,0':'00,00')+'" aria-label="Tiempo de la '+(j+1)+'ª'+(gr.g?', '+gr.g.toLowerCase():'')+', '+esc(p.nom)+'"><small>'+pieT(o,p)+'</small></label>'; }
+          h+='<label class="ap-t'+(o.tiempo?' con':'')+'"><span class="ap-ti">'+(j+1)+'ª</span><input data-ap-t data-i="'+i+'" inputmode="decimal" autocomplete="off" value="'+esc(o.tiempo)+'" placeholder="'+(larga?'0:00,0':'00,00')+'" aria-label="Tiempo de la '+(j+1)+'ª'+(gr.g?', '+gr.g.toLowerCase():'')+', '+esc(p.nom)+'"><small>'+pieT(o,p)+'</small></label>'; }
         h+='</div>'; });
       li.innerHTML=h;
     }
@@ -361,8 +361,9 @@
       poner(f,{ ok:!!txt, tiempo:txt });
       var et=t.closest('.ap-t'); et.classList.toggle('con',!!txt); et.querySelector('small').innerHTML=r&&!r.raro?esc(decir(txt)):'&nbsp;';
       fin(li);
-      /* Con las dos decimales puestas ya no falta nada: al cuadro siguiente. */
-      if(r && r.dec===2 && !r.raro && /^\d+$/.test(t.value.trim())){
+      /* Con los dos decimales puestos ya no falta nada: al cuadro siguiente.
+         Igual si ha puesto él la coma (11,25 · 2,52,30). */
+      if(r && r.dec===2 && !r.raro && /^\d+$|[.,]\d\d$/.test(t.value.trim())){
         t.value=txt; var C=[].slice.call(li.querySelectorAll('[data-ap-t]')), sg=C.slice(C.indexOf(t)+1).filter(function(x){ return !x.value; })[0];
         if(sg) sg.focus(); else t.blur();
       }
