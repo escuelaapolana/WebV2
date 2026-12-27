@@ -14,7 +14,7 @@
    · La frescura del código la avisa `version.txt` + el botón «Actualiza» (ver
      assets/js/db.js): al pulsarlo se limpia la caché y se recarga, trayendo lo
      último. `version.txt` se pide SIEMPRE a la red para que ese aviso funcione. */
-const CACHE = 'apolana-v101';
+const CACHE = 'apolana-v102';
 const ESPERA_RED = 4000;   // ms que se espera a la red si ya hay copia guardada
 
 /* ¿Es abrir una página de la web pública (no de la app ni del panel)? */

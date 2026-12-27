@@ -119,6 +119,17 @@
     C.sort(function(a,b){ return a.d-b.d; });
     var r=C[0]; return { seg:r.seg, dec:r.dec, txt:escribir(r.seg,r.dec), raro:r.d>0.4 };
   }
+  /* Mientras teclea una serie de minutos, los dos puntos salen solos: 2 → «2:»,
+     2:52 → 2:52,3. El teclado de números del móvil no trae esa tecla. Solo si la
+     primera cifra cuadra con los minutos previstos: en un 400 en 62″, «59,8» se
+     queda como está. Devuelve null si no hay nada que poner. */
+  function conPuntos(v, obj, borra){
+    var lo=Math.max(1,Math.floor(obj*0.7/60)), hi=Math.floor(obj*1.5/60), d=String(v||'').replace(/\D/g,'');
+    if(obj<60 || hi>9 || !d || d.length>5 || +d[0]<lo || +d[0]>hi) return null;
+    if(d.length===1) return borra?d:d+':';
+    if(d.length<4) return d[0]+':'+d.slice(1)+(d.length===3 && !borra && /[.,]$/.test(v)?',':'');
+    return d[0]+':'+d.slice(1,3)+','+d.slice(3);
+  }
   function decir(txt){
     var p=String(txt||'').split(':');
     return p.length===2 ? p[0]+' min '+p[1].replace(/^0(?=\d)/,'')+' s' : p[0]+' s';
@@ -219,7 +230,7 @@
     } else {
       var i=0, larga=p.obj>=60, ej=larga?escribir(Math.round(p.obj)+0.5,1):escribir(p.obj,2);
       h='<div class="ap-nom">'+esc(p.nom)+'</div><div class="ap-plan">'+planHTML(p)+'</div>'+
-        '<p class="ap-ay">'+(larga?'Escribe '+ej.replace(/\D/g,'')+' y sale '+ej:'Con coma o sin ella: '+ej+' o '+ej.replace(/\D/g,''))+'</p>';
+        '<p class="ap-ay">'+(larga?'Los dos puntos y la coma salen solos: '+ej:'Con coma o sin ella: '+ej+' o '+ej.replace(/\D/g,''))+'</p>';
       p.gr.forEach(function(gr){
         h+=(gr.g?'<div class="ap-gt">'+gr.g+'</div>':'')+'<div class="ap-cas">';
         for(var j=0;j<gr.n;j++,i++){ var o=O[i]||NADA;
@@ -357,6 +368,8 @@
         else { poner(f,{ peso:v }); f._pend=false; var rr=li.querySelector('.ap-s[data-i="'+i+'"] .ap-r'); if(rr) rr.textContent=hechaTxt(ver(f)); }
         t.parentNode.classList.toggle('vac',!v); fin(li); return;
       }
+      var al=true; try { al=t.selectionStart===t.value.length; } catch(e){}
+      var cp=al?conPuntos(t.value, p.obj, /^delete/.test(ev.inputType||'')):null; if(cp!=null && cp!==t.value) t.value=cp;
       var r=tiempo(t.value,p.obj), txt=r?r.txt:'';
       poner(f,{ ok:!!txt, tiempo:txt });
       var et=t.closest('.ap-t'); et.classList.toggle('con',!!txt); et.querySelector('small').innerHTML=r&&!r.raro?esc(decir(txt)):'&nbsp;';
@@ -376,7 +389,7 @@
   }
 
   var API={ resumen:resumen, planHTML:planHTML, andamio:andamio, montar:montar, instalar:instalar, trasCheck:trasCheck, antesDelCheck:antesDelCheck,
-            antesDeGuardar:antesDeGuardar, guardarBorrador:guardarBorrador, olvidar:olvidar, leer:leer, tiempo:tiempo, decir:decir, escribir:escribir, num:num };
+            antesDeGuardar:antesDeGuardar, guardarBorrador:guardarBorrador, olvidar:olvidar, leer:leer, tiempo:tiempo, conPuntos:conPuntos, decir:decir, escribir:escribir, num:num };
   root.APOLANA_APUNTAR=API;
   if(typeof module!=='undefined' && module.exports) module.exports=API;
 })(typeof window!=='undefined' ? window : this);
