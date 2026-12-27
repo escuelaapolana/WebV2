@@ -199,6 +199,7 @@
     { key:'academia', nombre:'Academia AC98', corto:'Academia AC98', i:'bolt', dot:'#3D55A0', home:B+'portal/academia/',
       frase:'El grupo de alto rendimiento: lo de hoy, la semana entera, el feedback y lo que hay que revisar.',
       screens:[
+        {key:'pizarra', t:'Pizarra', i:'stopwatch', url:B+'portal/pizarra/', d:'Todos de un vistazo, las series de cada uno y cuadros para apuntar tú los tiempos.'},
         {key:'resumen', t:'Hoy', i:'grid', url:B+'portal/academia/'},
         {key:'semana', t:'Semana', i:'calendar', url:B+'portal/academia/?v=semana', d:'Atletas por días: lo publicado, lo hecho y lo que falta por revisar.'},
         {key:'feedback', t:'Feedback', i:'inbox', url:B+'portal/academia/?v=feedback', d:'Una bandeja para revisar lo que respondió cada atleta, tus datos de pista y tus observaciones.'},
