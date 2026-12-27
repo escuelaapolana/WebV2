@@ -77,11 +77,14 @@
   .pz-e.nota { font-size:15px; line-height:1.4; color:var(--t2); }
   .pz-des { font-size:15px; color:var(--t2); margin:16px 2px 0; }
   .pz-vac { background:#fff; border:1px solid var(--linea); border-radius:20px; padding:34px 18px; text-align:center; color:var(--t2); font-size:16px; }
-  .pz-mas { margin-top:14px; background:#fff; border:1px solid var(--linea); border-radius:20px; box-shadow:var(--som); }
+  .pz-mas { margin:0 0 12px; background:#fff; border:1px solid var(--linea); border-radius:20px; box-shadow:var(--som); }
   .pz-mas summary { list-style:none; cursor:pointer; padding:14px 16px; font-size:16px; font-weight:600; color:var(--tx); display:flex; justify-content:space-between; gap:10px; }
   .pz-mas summary::-webkit-details-marker { display:none; } .pz-mas summary::after { content:"›"; color:var(--t3); font-size:22px; line-height:1; transform:rotate(90deg); }
   .pz-mas[open] summary::after { transform:rotate(-90deg); }
-  .pz-mas .d { padding:0 16px 14px; } .pz-mas p { margin:0 0 7px; font-size:15px; line-height:1.4; color:var(--t2); } .pz-mas h3 { font-size:14px; margin:10px 0 5px; color:var(--tx); }
+  .pz-mas .d { padding:0 16px 14px; } .pz-mas p { margin:0 0 7px; font-size:15px; line-height:1.4; color:var(--t2); } .pz-mas h3 { font-size:14px; margin:12px 0 5px; color:var(--t2); font-weight:600; } .pz-mas .d > h3:first-child { margin-top:0; }
+  .pz-mas p b { color:var(--tx); font-weight:600; }
+  .pz-mas .dis { margin:12px 0 0; padding-top:8px; border-top:1px solid #eef0f2; } .pz-mas .dis p { margin:0; padding:5px 0; }
+  .pz-mas .dis button { border:0; background:none; font:inherit; font-weight:600; color:#1f62a5; padding:6px 0; margin:-6px 0; cursor:pointer; }
   .pz-pie { margin:20px 2px 0; font-size:15px; } .pz-pie a { color:#1e68ae; text-decoration:none; }
 
   .pz-nom { position:sticky; top:env(safe-area-inset-top,0px); z-index:20; margin:0 calc(-1*clamp(14px,4vw,24px)); padding:10px clamp(14px,4vw,24px); background:rgba(244,245,247,.94); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; }
@@ -144,7 +147,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   try { history.scrollRestoration='manual'; } catch(e){}
   var tt; function toast(m){ var t=document.getElementById('pz-toast'); t.textContent=m; t.classList.add('ver'); clearTimeout(tt); tt=setTimeout(function(){ t.classList.remove('ver'); }, 2600); }
 
-  var ST = { dia:hoy(), aid:null, ses:[], reg:{}, toma:[], at:{}, abre:{}, fz:{}, y:0 }, SEM = null, GIDS = null;
+  var ST = { dia:hoy(), aid:null, ses:[], reg:{}, toma:[], at:{}, abre:{}, fz:{}, cal:true, calU:false, y:0 }, SEM = null, GIDS = null;
+  try { ST.cal=localStorage.getItem('pz-cal')!=='0'; } catch(e){}
   function deURL(){ var q=new URLSearchParams(location.search), d=q.get('d'); ST.dia = /^\d{4}-\d{2}-\d{2}$/.test(d||'') ? d : hoy(); ST.aid = q.get('a') || null; }
   function aURL(nuevo){ var q=new URLSearchParams(); if (ST.dia!==hoy()) q.set('d',ST.dia); if (ST.aid) q.set('a',ST.aid); var u=location.pathname+(q.toString()?'?'+q:''); history[nuevo?'pushState':'replaceState']({ pz:1, dentro:!!nuevo }, '', u); }
 
@@ -179,7 +183,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var o=function(a,b){ return nombre(a).localeCompare(nombre(b),'es'); }; return { si:L.sort(o), no:D.filter(function(a){ return L.indexOf(a)<0; }).sort(o) }; }
 
   /* ---------- leer el plan ---------- */
-  var GENERAL=/calentamiento|preventiv|para terminar|estiramiento/i, FUERZA=/gimnasio|fuerza|tren superior|\bcore\b|isquio|arqueo|pliometr/i;
+  var FIN=/para terminar|estiramiento/i, GENERAL=/calentamiento|preventiv|para terminar|estiramiento/i, FUERZA=/gimnasio|fuerza|tren superior|\bcore\b|isquio|arqueo|pliometr/i;
   var NOTA=/^\s*(si\b|solo\b|s[oó]lo\b|nada\b|en circuito|apunta\b|sin\b|seguidos\b)/i, SUAVE=/progresiv|t[eé]cnic|suave|suelt|trote|goma|arrastre|trineo|cuesta/i;
   function ejercicio(t,tp){ return !NOTA.test(t) && (tp==='f' || /^\d/.test(t) || /\d\s*x\s*\d/i.test(t)); }
   function tipo(b){ var e=b.etiqueta||''; return GENERAL.test(e)?'g':FUERZA.test(e)?'f':'p'; }
@@ -278,11 +282,32 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (!li && !fz) li='<li>'+esc(L.map(function(s){ return s.titulo; }).filter(Boolean).join(' · '))+'</li>';
     return h+(li?'<ul class="pz-ls">'+li+'</ul>':'')+'</button>'+fz+'</div>';
   }
-  function comunes(L){
-    var N={}, orden=[]; L.forEach(function(a){ var ya={}; sesDe(a).forEach(function(s){ (s.bloques||[]).forEach(function(b){ if (tipo(b)!=='g') return; (b.filas||[]).forEach(function(f){ var k=(b.etiqueta||'')+'¦'+norm(f.ejercicio); if (ya[k]) return; ya[k]=1; if (!N[k]){ N[k]=0; orden.push(k); } N[k]++; }); }); }); });
-    var et='', h=''; orden.filter(function(k){ return N[k]>=Math.max(2,L.length*0.6); }).sort(function(a,b){ return a.split('¦')[0]===b.split('¦')[0]?0:orden.indexOf(a)-orden.indexOf(b); }).forEach(function(k){ var p=k.split('¦'); if (p[0]!==et){ et=p[0]; h+='<h3>'+esc(et)+'</h3>'; } h+='<p>'+esc(p[1].replace(/\s*\/\/\s*/,' · '))+'</p>'; });
-    return h?'<details class="pz-mas"><summary>Calentamiento y preventivos</summary><div class="d">'+h+'</div></details>':'';
+  /* Lo de antes de la sesión, arriba del todo (lo pidió Andrés el 27-dic): una vez lo
+     que comparten y, debajo, lo de cada uno que cambia. Los estiramientos, al final. */
+  function partirG(t){ var m=/^([^:]{3,40}):\s*(.+)$/.exec(t); return m?{ n:m[1], pl:m[2].replace(/\s*\/\/\s*/,' · '), dos:1 }:partirF(t,''); }
+  function lineaG(t){ var y=partirG(t); return '<p><b>'+esc(y.n)+'</b>'+(y.pl?' '+esc(y.pl.replace(/ de descanso$/,'')):'')+'</p>'; }
+  function cortaG(t,entera){ var y=partirG(t.split('//')[0].trim()); return y.n+(!y.pl?'':!y.dos?' '+y.pl:entera?' ('+y.pl+')':''); }
+  function yy(L){ return L.length<2?L.join(''):L.slice(0,-1).join(', ')+' y '+L[L.length-1]; }
+  function deGeneral(a,fin){ var L=[]; sesDe(a).forEach(function(s){ (s.bloques||[]).forEach(function(b){ if (tipo(b)!=='g' || FIN.test(b.etiqueta||'')!==!!fin) return;
+    (b.filas||[]).forEach(function(f){ var t=norm(f.ejercicio), k=(b.etiqueta||'')+'¦'+t; if (t && !L.some(function(x){ return x.k===k; })) L.push({ k:k, et:b.etiqueta||'', t:t }); }); }); }); return L; }
+  function porEtiqueta(L){ var E=[]; L.forEach(function(x){ var g=E.filter(function(e){ return e.et===x.et; })[0]; if (!g) E.push(g={ et:x.et, l:[] }); g.l.push(x.t); }); return E; }
+  function tarjetaG(E,abre,donde,pie){
+    if (!E.length) return '';
+    var ti=E.map(function(e,i){ return i?e.et.charAt(0).toLowerCase()+e.et.slice(1):e.et; }).join(' y ');
+    return '<details class="pz-mas" data-cal="'+donde+'"'+(abre?' open':'')+'><summary>'+esc(ti)+'</summary><div class="d">'+E.map(function(e,i){ return (i?'<h3>'+esc(e.et)+'</h3>':'')+e.l.map(lineaG).join(''); }).join('')+(pie||'')+'</div></details>';
   }
+  function comunes(L,fin){
+    var N={}, orden=[], de={}; L=L.filter(function(a){ de[a]=deGeneral(a,fin); return de[a].length; });
+    L.forEach(function(a){ de[a].forEach(function(x){ if (!N[x.k]){ N[x.k]=0; orden.push(x); } N[x.k]++; }); });
+    var C=orden.filter(function(x){ return N[x.k]>=Math.max(Math.min(2,L.length),L.length*0.6); }), ck=C.map(function(x){ return x.k; }), G=[];
+    L.forEach(function(a){ var k=de[a].map(function(x){ return x.k; }), mas=de[a].filter(function(x){ return ck.indexOf(x.k)<0; }), faltan=ck.some(function(c){ return k.indexOf(c)<0; });
+      if (!mas.length && !faltan) return;
+      var tx=(faltan?'solo ':'además, ')+(faltan?de[a]:mas).map(function(x){ return cortaG(x.t,ck.indexOf(x.k)<0); }).join(' · '), g=G.filter(function(z){ return z.tx===tx; })[0];
+      if (g) g.a.push(a); else G.push({ tx:tx, a:[a] }); });
+    return { E:porEtiqueta(C), otros:G };
+  }
+  function antes(L){ var c=comunes(L); return tarjetaG(c.E,ST.cal,'todos',c.otros.length?'<div class="dis">'+c.otros.map(function(g){ return '<p>'+yy(g.a.map(function(a){ return '<button type="button" data-a="'+a+'" data-cal1="1">'+esc(nombre(a))+'</button>'; }))+': '+esc(g.tx)+'</p>'; }).join('')+'</div>':''); }
+  function despues(E){ return E.map(function(e){ return '<p class="pz-des">'+esc(e.et)+': '+esc(e.l.map(function(t){ return t.replace(/\s*\/\/\s*/,' · '); }).join(' · ').replace(/^E/,'e'))+'</p>'; }).join(''); }
   function semana(){
     var lu=lunes(ST.dia), h='<div class="pz-sem"><button type="button" class="fl" data-s="-7" aria-label="Semana anterior">‹</button>';
     for (var i=0;i<7;i++){ var f=sumar(lu,i), hay=ST.ses.some(function(s){ return s.fecha===f && !descansa(s); });
@@ -295,7 +320,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var h='<h1>'+(ST.dia===hoy()?'Hoy, '+DIA[d.getDay()].toLowerCase():DIA[d.getDay()])+' '+d.getDate()+' '+MES[d.getMonth()]+'</h1><p class="pz-res">'+res+'</p>'+semana();
     if (!GIDS.length) h+='<div class="pz-vac">No llevas ningún grupo de la Academia.</div>';
     else if (!G.si.length) h+='<div class="pz-vac">No hay entrenamiento este día.</div>';
-    else h+='<div class="pz-lista">'+G.si.map(tarjeta).join('')+'</div>'+(G.no.length?'<p class="pz-des">Descansan: '+esc(G.no.map(nombre).join(', '))+'</p>':'')+comunes(G.si);
+    else h+=antes(G.si)+'<div class="pz-lista">'+G.si.map(tarjeta).join('')+'</div>'+(G.no.length?'<p class="pz-des">Descansan: '+esc(G.no.map(nombre).join(', '))+'</p>':'')+despues(comunes(G.si,true).E);
     W.innerHTML=h+'<p class="pz-pie"><a href="../academia/?d='+ST.dia+'">Abrir la Academia completa ›</a></p>';
   }
 
@@ -326,18 +351,19 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     if (G.si.indexOf(a)<0 && !L.length){ ST.aid=null; aURL(false); return pintarTodos(); }
     var R=resumenDe(a), h='<div class="pz-nom" role="tablist" aria-label="Atletas"><button type="button" class="todos" data-todos="1">‹ Todos</button>'+G.si.map(function(x){ var r=resumenDe(x); return '<button type="button" role="tab" aria-selected="'+(x===a)+'" class="'+(x===a?'on':'')+'" data-a="'+x+'">'+esc(nombre(x))+(r.algo?'<i class="'+(r.hecho?'ok':'pa')+'"></i>':'')+'</button>'; }).join('')+'</div><div class="pz-uno">';
     h+='<h2 class="pz-h2">'+esc(nombre(a))+'</h2><p class="pz-tit">'+esc(L.map(function(s){ return s.titulo; }).filter(Boolean).join(' · '))+'</p>';
-    var hayM=false, hayS=false, gen='';
+    h+=tarjetaG(porEtiqueta(deGeneral(a)),ST.calU,'uno');
+    var hayM=false, hayS=false;
     L.forEach(function(s){
       var r=ST.reg[s.id+'|'+a]; if (r){ var mol=[r.molestias,r.molestia_localizacion].map(function(z){ return typeof z==='string'?z.trim():''; }).filter(Boolean).join(' · ');
         h+='<div class="pz-dijo'+(mol||r.estado!=='completo'?' amb':'')+'"><b>'+esc(R.txt)+'</b>'+(mol?'<br>Molestias: '+esc(mol):'')+(r.marcas_texto?'<br>«'+esc(r.marcas_texto)+'»':'')+'</div>'; }
       if (L.length>1) h+='<p class="pz-tit" style="margin-bottom:8px"><b>'+esc(s.titulo||'')+'</b></p>';
       (s.bloques||[]).forEach(function(b){ var F=(b.filas||[]).map(function(f){ return filaHTML(s,a,b,f); }).join(''); if (!F) return;
-        if (tipo(b)==='g') gen+='<h3>'+esc(b.etiqueta||'')+'</h3>'+(b.filas||[]).map(function(f){ return '<p>'+esc(norm(f.ejercicio).replace(/\s*\/\/\s*/,' · '))+'</p>'; }).join('');
-        else h+='<section class="pz-b"><h3>'+esc(b.etiqueta||'')+'</h3>'+F+'</section>';
+        if (tipo(b)==='g') return;
+        h+='<section class="pz-b"><h3>'+esc(b.etiqueta||'')+'</h3>'+F+'</section>';
         (b.filas||[]).forEach(function(f){ var q=cuadros(f.ejercicio,tipo(b),abierto(s,a,f)); if (q) q.claves.forEach(function(c,i){ var v=valor(s,a,b,f,q,i); if (v.mio) hayM=true; else if (v.suyo) hayS=true; }); }); });
     });
     if (hayM||hayS) h+='<div class="pz-ley">'+(hayM?'<span><i></i>Lo has puesto tú</span>':'')+(hayS?'<span><i class="s"></i>Lo ha puesto '+esc(nombre(a))+'</span>':'')+'</div>';
-    if (gen) h+='<details class="pz-mas"><summary>Calentamiento y preventivos</summary><div class="d">'+gen+'</div></details>';
+    h+=despues(porEtiqueta(deGeneral(a,true)));
     W.innerHTML=h+'</div>';
     var on=W.querySelector('.pz-nom .on'), nv=W.querySelector('.pz-nom'); if (on) nv.scrollLeft=Math.max(0,on.offsetLeft-nv.clientWidth/2+on.offsetWidth/2);
   }
@@ -411,7 +437,8 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   }
 
   /* ---------- gestos ---------- */
-  function irA(a,f){
+  function irA(a,f,cal){
+    if (!ST.aid) ST.calU=!!cal;
     var otra=!!ST.aid, y=null, ref=otra&&ST.ult?[].filter.call(W.querySelectorAll('.pz-f[data-n]'),function(e){ return e.dataset.n===ST.ult; })[0]:null;
     if (ref) y=ref.getBoundingClientRect().top; if (!otra) ST.y=window.scrollY;
     ST.aid=a; aURL(!otra); pintar();
@@ -424,11 +451,11 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
     var b=ev.target.closest('[data-a],[data-d],[data-s],[data-todos],[data-abre]'); if (!b || b.tagName==='INPUT') return;
     if (b.dataset.abre){ ST.abre[b.dataset.abre]=1; var f=b.dataset.abre.split('|')[2]; pintar(); var i=W.querySelector('.pz-t input[data-f="'+f+'"]'); if (i) i.focus(); return; }
     if (b.dataset.todos) return aTodos();
-    if (b.dataset.a){ var li=ev.target.closest('li[data-f]'); return irA(b.dataset.a, li&&li.dataset.f); }
+    if (b.dataset.a){ var li=ev.target.closest('li[data-f]'); return irA(b.dataset.a, li&&li.dataset.f, b.dataset.cal1); }
     if (b.dataset.d) return aDia(b.dataset.d);
     if (b.dataset.s) return aDia(sumar(ST.dia,+b.dataset.s));
   });
-  W.addEventListener('toggle',function(ev){ var t=ev.target; if (t.dataset && t.dataset.fz) ST.fz[t.dataset.fz]=t.open; },true);
+  W.addEventListener('toggle',function(ev){ var t=ev.target; if (!t.dataset) return; if (t.dataset.fz) ST.fz[t.dataset.fz]=t.open; else if (t.dataset.cal==='uno') ST.calU=t.open; else if (t.dataset.cal){ ST.cal=t.open; try { localStorage.setItem('pz-cal',t.open?'1':'0'); } catch(e){} } },true);
   W.addEventListener('focusin',function(ev){ var t=ev.target; if (!t.matches('.pz-t input')) return; t._esc=false; setTimeout(function(){ if (document.activeElement===t && !t._esc) try { t.select(); } catch(e){} },0); });
   W.addEventListener('input',function(ev){
     var t=ev.target; if (!t.matches('.pz-t input')) return; t._esc=true; var x=deInput(t); if (!x) return;
@@ -446,7 +473,7 @@ APOLANA_PORTAL.listo(async function (sb, perfil) {
   function escribiendo(){ var e=document.activeElement; return !!(e && e.matches && e.matches('.pz-t input')); }
   /* Lo que ellos van apuntando entra solo: al volver a la app y cada 40 s. */
   async function alDia(){ if (document.hidden || escribiendo() || yendo || !GIDS || !GIDS.length) return; if (mias().length) await enviar();
-    var antes=JSON.stringify([ST.reg,ST.toma]); try { await cargarHecho(); } catch(e){ return; } if (escribiendo() || JSON.stringify([ST.reg,ST.toma])===antes) return; var y=window.scrollY, ab=!!W.querySelector('.pz-mas[open]'); pintar(); if (ab){ var m=W.querySelector('.pz-mas'); if (m) m.open=true; } subir(0,y); }
+    var antes=JSON.stringify([ST.reg,ST.toma]); try { await cargarHecho(); } catch(e){ return; } if (escribiendo() || JSON.stringify([ST.reg,ST.toma])===antes) return; var y=window.scrollY; pintar(); subir(0,y); }
   document.addEventListener('visibilitychange',function(){ if (document.hidden){ var e=document.activeElement; if (escribiendo()) apuntar(e); } else alDia(); });
   setInterval(alDia,40000);
 
