@@ -156,7 +156,10 @@
       });
     }
     // 5) Fuerza «Media cargada 3x3 al 60-65% RM», «Tren superior 3x8 RIR 3»
-    else if ((m = /^([A-Za-zÁÉÍÓÚáéíóúñÑ][A-Za-zÁÉÍÓÚáéíóúñÑ ]{2,40}?)\s+(\d+)\s*x\s*(\d+)(\s*\/\s*(?:pierna|lado))?\s*(.*)$/i.exec(t)) && !/\bm\b/.test(m[5].split(/al|rir/i)[0])) {
+    //    El nombre puede llevar guion dentro de una palabra («Step-up con mancuernas») o una coma
+    //    con más nombre detrás («Sóleo sentada, mancuerna en la rodilla»). Una coma justo antes de
+    //    los números no vale: «Si notas el isquio: ni vallas ni tacos, 6x100» no es fuerza.
+    else if ((m = /^([A-Za-zÁÉÍÓÚáéíóúñÑ](?:[A-Za-zÁÉÍÓÚáéíóúñÑ ]|-(?=[A-Za-zÁÉÍÓÚáéíóúñÑ])|,(?=\s?[A-Za-zÁÉÍÓÚáéíóúñÑ])){2,40}?)\s+(\d+)\s*x\s*(\d+)(\s*\/\s*(?:pierna|lado))?\s*(.*)$/i.exec(t)) && !/\bm\b/.test(m[5].split(/al|rir/i)[0]) && !(/[,-]/.test(m[1]) && /\+/.test(m[5]))) {
       if (prefB == null) E.bloques = +m[2];
       var cf = componenteEjercicio(m[1], +m[3], (m[4] || '') + ' ' + m[5], E);
       if (m[4]) cf.por_lado = true;
